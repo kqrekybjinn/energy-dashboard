@@ -121,14 +121,19 @@ async function refreshSession(config, refreshToken) {
   return normalizeAuthSession(session, refreshToken);
 }
 
+let refreshing;
 async function getValidSession(config) {
   const session = loadSession();
   if (!session?.access_token) throw new Error("请先登录");
   if (!isSessionExpiring(session)) return session;
   if (!session.refresh_token) return session;
-  const refreshed = await refreshSession(config, session.refresh_token);
-  saveSession(refreshed);
-  return refreshed;
+  if (!refreshing) {
+    refreshing = refreshSession(config, session.refresh_token).then(next => {
+      saveSession(next);
+      return next;
+    }).finally(() => { refreshing = null; });
+  }
+  return refreshing;
 }
 
 export const cloud = {
@@ -196,6 +201,13 @@ export const cloud = {
     } finally {
       this.clearSession();
     }
+  },
+
+  async viewerSecret() {
+    const session = await getValidSession(normalizedConfig);
+    return restFetch(normalizedConfig, "/rpc/ra6w1_viewer", {
+      method: "POST", token: session.access_token, body: {}, signal: AbortSignal.timeout(8000),
+    });
   },
 
   async boardStatus() {

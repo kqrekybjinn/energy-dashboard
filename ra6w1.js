@@ -63,7 +63,7 @@ function draw() {
   for (const [field,color] of [["heap_min_ever_bytes","#12a391"],["heap_free_bytes","#2465ed"]]) {
     c.beginPath();
     rows.forEach((r,i)=>{
-      const gap=i && r.at-rows[i-1].at>(monitoring?45000:10000);
+      const gap=i && r.at-rows[i-1].at>(receiving?1800:monitoring?45000:10000);
       if (!i || gap) c.moveTo(x(i),y(r[field]/1024));
       else c.lineTo(x(i),y(r[field]/1024));
     });
@@ -132,7 +132,68 @@ document.addEventListener("visibilitychange",()=>{
 let monitoring=false, generation=0, expiry;
 const columns="uptime_ms,clock_hz,heap_free_bytes,heap_min_ever_bytes,tool_calls,errors,wifi,dns,at";
 
+let stream, watchdog, receiving=false;
+
+function closeStream() {
+  clearTimeout(watchdog);
+  receiving=false;
+  stream?.end(true);
+  stream=null;
+}
+
+async function openStream() {
+  const current=generation;
+  try {
+    const [{default:mqtt},password]=await Promise.all([
+      import("./vendor/mqtt-5.10.3.js"),cloud.viewerSecret()
+    ]);
+    if (current!==generation || !password) return;
+    const client=mqtt.connect("wss://hcf10352.ala.cn-shenzhen.emqxsl.cn:8084/mqtt",{
+      username:"ra6w1_view",password,clean:true,protocolVersion:4,
+      keepalive:30,reconnectPeriod:5000,connectTimeout:8000,resubscribe:false
+    });
+    stream=client;
+    client.on("connect",()=>client.subscribe("ra6w1/live",{qos:0},(error,grants)=>{
+      if (error || grants[0]?.qos!==0) console.warn("实时订阅未获确认");
+    }));
+    client.on("error",()=>console.warn("MQTT 连接失败，使用 Supabase 快照"));
+    client.on("message",(topic,bytes,packet)=>{
+      if (current!==generation || topic!=="ra6w1/live" || packet.retain || bytes.length!==24 || bytes[0]!==1) return;
+      const v=new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength);
+      const r={at:Date.now(),uptime_ms:v.getUint32(4),clock_hz:160000000,
+        heap_free_bytes:v.getUint32(8),heap_min_ever_bytes:v.getUint32(12),
+        tool_calls:v.getUint32(16),errors:v.getUint32(20),wifi:"ipv4_up",
+        dns:bytes[2]&2?"ok":"failed",feishu:Boolean(bytes[2]&1),rssi:v.getInt8(1)||null};
+      if (!receiving) {
+        rows.length=0;
+        clearTimeout(timer);
+        clearTimeout(expiry);
+        receiving=true;
+        state("实时监测 · EMQX",true);
+        notice("");
+      }
+      render(r);
+      el("stamp").textContent="收到于 "+time(r.at)+"."+String(r.at%1000).padStart(3,"0");
+      showServices(r);
+      clearTimeout(watchdog);
+      watchdog=setTimeout(()=>{
+        receiving=false;
+        state("实时数据中断 · 正在获取快照");
+        readCloud();
+      },4000);
+    });
+  } catch (error) {
+    console.warn("实时通道不可用，保留快照",error.message);
+  }
+}
+
+function showServices(r) {
+  el("services").hidden=false;
+  el("services").textContent="Wi-Fi "+(r.rssi==null?"信号未知":r.rssi+" dBm")+"  ·  飞书 "+(r.feishu?"已连接":"未连接")+"  ·  工具调用 "+r.tool_calls+" 次";
+}
+
 function pauseCloud() {
+  closeStream();
   monitoring=false;
   generation++;
   clearTimeout(timer);
@@ -144,29 +205,29 @@ async function readCloud() {
   const current=generation;
   try {
     const r=await cloud.boardStatus();
-    if (current!==generation) return;
+    if (current!==generation || receiving) return;
     clearTimeout(expiry);
     if (!r) {
       state("等待首次上报");
       notice("还没有收到板子的读数。");
     } else {
+      if (rows.at(-1)?.at>r.at) rows.length=0;
       if (rows.at(-1)?.at!==r.at) render(r);
       el("stamp").textContent="收到于 "+new Date(r.at).toLocaleString();
-      el("services").hidden=false;
-      el("services").textContent="上次采样  ·  Wi-Fi "+(r.rssi==null?"信号未知":r.rssi+" dBm")+"  ·  飞书 "+(r.feishu?"已连接":"未连接")+"  ·  工具调用 "+r.tool_calls+" 次";
+      showServices(r);
       const stale=()=>{
         state("数据已过期 · 设备可能离线");
         notice("超过 45 秒没有新上报，以下为最后一次读数。");
       };
       if (r.age_s>=45) stale();
       else {
-        state("设备在线 · Supabase",true);
+        state("云端快照 · Supabase",true);
         notice("");
         expiry=setTimeout(stale,(45-r.age_s)*1000);
       }
     }
   } catch (error) {
-    if (current!==generation) return;
+    if (current!==generation || receiving) return;
     clearTimeout(expiry);
     state("云端读取失败");
     notice(error.message==="Board owner only"?"请用绑定开发板的 GitHub 账号登录。":"请检查网络和登录状态。已有读数仅供参考。");
@@ -197,6 +258,7 @@ function startCloud() {
   state("正在读取 Supabase…");
   el("remote").textContent="暂停监测";
   readCloud();
+  openStream();
 }
 
 if (!local) {
@@ -259,7 +321,9 @@ if (!local) {
       if (!monitoring) return;
       generation++;
       clearTimeout(timer);
-      if (!document.hidden) { state("正在更新…"); readCloud(); }
+      closeStream();
+      clearTimeout(expiry);
+      if (!document.hidden) { state("正在更新…"); readCloud(); openStream(); }
     });
     startCloud();
   }
