@@ -100,12 +100,21 @@ async function boot() {
 
 async function initCloud() {
   if (!state.cloudConfigured) { state.cloudReady = true; return; }
-  cloud.handleAuthRedirect();
+  if (cloud.handleAuthRedirect() && sessionStorage.getItem("returnToBoard")) {
+    sessionStorage.removeItem("returnToBoard");
+    location.replace("./ra6w1.html");
+    return;
+  }
   if (!cloud.session?.access_token) { state.cloudReady = true; return; }
   try {
     const user = await cloud.getUser();
     state.cloudUser = user;
-    state.cloudProfile = await cloud.getMyProfile(user.id);
+    try {
+      state.cloudProfile = await cloud.getMyProfile(user.id);
+    } catch (error) {
+      console.warn("个人资料不可用", error);
+      state.cloudProfile = null;
+    }
   } catch (error) {
     console.warn("云端会话失效", error);
     cloud.clearSession();

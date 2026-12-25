@@ -11,7 +11,7 @@ let running = false, timer;
 el("setup").onclick = () => dialog.showModal();
 el("close").onclick = () => dialog.close();
 el("user").href = "./index.html?view=settings";
-if (cloud.session) {
+if (local && cloud.session) {
   cloud.getUser().then(user => {
     el("user").textContent = (user.user_metadata?.user_name || "已登录") + " · 设置";
   }).catch(error => {
@@ -63,7 +63,7 @@ function draw() {
   for (const [field,color] of [["heap_min_ever_bytes","#12a391"],["heap_free_bytes","#2465ed"]]) {
     c.beginPath();
     rows.forEach((r,i)=>{
-      const gap=i && r.at-rows[i-1].at>10000;
+      const gap=i && r.at-rows[i-1].at>(monitoring?45000:10000);
       if (!i || gap) c.moveTo(x(i),y(r[field]/1024));
       else c.lineTo(x(i),y(r[field]/1024));
     });
@@ -129,6 +129,76 @@ el("refresh").onclick=()=>{clearTimeout(timer);read()};
 document.addEventListener("visibilitychange",()=>{
   if (document.hidden && running) stop("已暂停 · 页面切到后台");
 });
+let monitoring=false, generation=0, expiry;
+const columns="uptime_ms,clock_hz,heap_free_bytes,heap_min_ever_bytes,tool_calls,errors,wifi,dns,at";
+
+function pauseCloud() {
+  monitoring=false;
+  generation++;
+  clearTimeout(timer);
+  clearTimeout(expiry);
+  el("remote").textContent="云端监测";
+}
+
+async function readCloud() {
+  const current=generation;
+  try {
+    const r=await cloud.boardStatus();
+    if (current!==generation) return;
+    clearTimeout(expiry);
+    if (!r) {
+      state("等待首次上报");
+      notice("还没有收到板子的读数。");
+    } else {
+      if (rows.at(-1)?.at!==r.at) render(r);
+      el("stamp").textContent="收到于 "+new Date(r.at).toLocaleString();
+      el("services").hidden=false;
+      el("services").textContent="上次采样  ·  Wi-Fi "+(r.rssi==null?"信号未知":r.rssi+" dBm")+"  ·  飞书 "+(r.feishu?"已连接":"未连接")+"  ·  工具调用 "+r.tool_calls+" 次";
+      const stale=()=>{
+        state("数据已过期 · 设备可能离线");
+        notice("超过 45 秒没有新上报，以下为最后一次读数。");
+      };
+      if (r.age_s>=45) stale();
+      else {
+        state("设备在线 · Supabase",true);
+        notice("");
+        expiry=setTimeout(stale,(45-r.age_s)*1000);
+      }
+    }
+  } catch (error) {
+    if (current!==generation) return;
+    clearTimeout(expiry);
+    state("云端读取失败");
+    notice(error.message==="Board owner only"?"请用绑定开发板的 GitHub 账号登录。":"请检查网络和登录状态。已有读数仅供参考。");
+    if (/owner only|refresh token|JWT|登录|permission denied|invalid claim/i.test(error.message)) {
+      pauseCloud();
+      el("remote").textContent="重新登录";
+      el("remote").onclick=login;
+    }
+  }
+  if (current===generation) timer=setTimeout(readCloud,10000);
+}
+
+function login() {
+  sessionStorage.setItem("returnToBoard","1");
+  cloud.signInWithOAuth("github");
+}
+
+function startCloud() {
+  pauseCloud();
+  monitoring=true;
+  rows.length=0;
+  for (const key of ["up","heap","clock","wifi","low","dns","stamp"]) el(key).textContent="—";
+  el("count").textContent="0 个采样点";
+  el("export").disabled=true;
+  el("services").hidden=true;
+  draw();
+  notice("");
+  state("正在读取 Supabase…");
+  el("remote").textContent="暂停监测";
+  readCloud();
+}
+
 if (!local) {
   if ("serviceWorker" in navigator) navigator.serviceWorker.register("./sw.js")
     .catch(error=>console.warn("离线缓存不可用",error));
@@ -140,7 +210,7 @@ if (!local) {
     if (!file) return;
     event.target.value="";
     try {
-      const fields="uptime_ms,clock_hz,heap_free_bytes,heap_min_ever_bytes,tool_calls,errors,wifi,dns,at";
+      const fields=columns;
       if (file.size>65536) throw new Error("文件过大");
       const [header,...lines]=(await file.text()).trim().split(/\r?\n/);
       if (header!==fields || !lines.length || lines.length>60) throw new Error("文件格式不符");
@@ -160,6 +230,9 @@ if (!local) {
         previous=row.at;
         return row;
       });
+      pauseCloud();
+      if (!cloud.session) el('remote').textContent='GitHub 登录';
+      el('services').hidden=true;
       rows.length=0;
       rows.push(...samples.slice(0,-1));
       render(samples.at(-1));
@@ -170,12 +243,29 @@ if (!local) {
       notice(e.message+"，请使用本机上位机导出的原始 CSV。");
     }
   };
-  state("网页模式 · 未连接调试器");
+  state("登录后查看云端状态");
+  el("remote").hidden=false;
   el("toggle").hidden=el("refresh").hidden=true;
-  notice("可打开电脑上位机导出的 CSV 查看历史曲线，或点击右上角为板子配网。");
+  if (!cloud.session) {
+    el("remote").textContent="GitHub 登录";
+    el("remote").onclick=login;
+    notice("使用绑定的 GitHub 账号查看实板数据。家庭 Wi-Fi 配网无需登录。");
+  } else {
+    el("remote").onclick=()=>{
+      if (monitoring) { pauseCloud(); state("已暂停 · 保留最后读数"); }
+      else startCloud();
+    };
+    document.addEventListener("visibilitychange",()=>{
+      if (!monitoring) return;
+      generation++;
+      clearTimeout(timer);
+      if (!document.hidden) { state("正在更新…"); readCloud(); }
+    });
+    startCloud();
+  }
 }
 el("export").onclick=()=>{
-  const keys=Object.keys(rows[0]);
+  const keys=columns.split(',');
   const csv=[keys.join(","),...rows.map(row=>keys.map(key=>row[key]).join(","))].join("\r\n");
   const link=document.createElement("a");
   link.href=URL.createObjectURL(new Blob([csv],{type:"text/csv"}));

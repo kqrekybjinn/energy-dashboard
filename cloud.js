@@ -107,6 +107,7 @@ async function restFetch(config, path, options) {
   const response = await fetch(`${config.supabaseUrl}/rest/v1${path}`, {
     method: options.method || "GET",
     headers,
+    signal: options.signal,
     body: options.body ? JSON.stringify(options.body) : undefined,
   });
   return readResponse(response);
@@ -195,6 +196,13 @@ export const cloud = {
     } finally {
       this.clearSession();
     }
+  },
+
+  async boardStatus() {
+    const session = await getValidSession(normalizedConfig);
+    return restFetch(normalizedConfig, "/rpc/ra6w1_latest", {
+      method: "POST", token: session.access_token, body: {}, signal: AbortSignal.timeout(8000),
+    });
   },
 
   async getMyProfile(userId) {
