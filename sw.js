@@ -1,6 +1,7 @@
-const CACHE_NAME = "energy-dashboard-v9";
+const CACHE_NAME = "energy-dashboard-v10";
 const CORE_ASSETS = [
   "./",
+  "./ra6w1.html", "./ra6w1.css", "./ra6w1.js", "./setup.html",
   "./index.html",
   "./styles.css",
   "./app.js",
@@ -11,7 +12,7 @@ const CORE_ASSETS = [
   "./manifest.webmanifest",
 ];
 
-const NETWORK_ONLY = ["/config.js", "/version.json"];
+const NETWORK_ONLY = ["/version.json"];
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
@@ -24,7 +25,7 @@ self.addEventListener("activate", (event) => {
   event.waitUntil(
     caches.keys().then((keys) =>
       Promise.all(
-        keys.filter((key) => key !== CACHE_NAME).map((key) => caches.delete(key)),
+        keys.filter((key) => key.startsWith("energy-dashboard-") && key !== CACHE_NAME).map((key) => caches.delete(key)),
       ),
     ),
   );
@@ -34,8 +35,13 @@ self.addEventListener("activate", (event) => {
 self.addEventListener("fetch", (event) => {
   if (event.request.method !== "GET") return;
   const url = new URL(event.request.url);
+  if (url.origin !== location.origin || url.pathname.endsWith("/api/status")) return;
 
-  // Always fetch network-only paths fresh (version.json, config.js)
+  // The configuration contains public site settings. Keep provisioning available offline.
+  if (url.pathname.endsWith("/config.js")) {
+    event.respondWith(fetch(event.request).catch(() => caches.match(event.request)));
+    return;
+  }
   if (event.request.cache === "no-store" || NETWORK_ONLY.some((p) => url.pathname.endsWith(p))) {
     event.respondWith(fetch(event.request, { cache: "no-store" }));
     return;

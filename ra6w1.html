@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>RA6W1 · 能源管理终端</title>
+<link rel="stylesheet" href="./ra6w1.css">
+<script type="module" src="./ra6w1.js"></script>
+</head>
+<body>
+<header><div class="bar">
+<a class="brand" href="./index.html"><svg width="34" height="34" viewBox="0 0 36 36"><rect width="36" height="36" rx="10" fill="#2068ef"/><path fill="white" d="M20 4 8 21h9l-2 11 13-18h-9z"/></svg>能源管理终端</a>
+<nav><a href="./index.html">能源看板</a><b>开发板监测</b></nav>
+<a href="./index.html" id="user">账号与设置 ↗</a>
+</div></header>
+<main>
+<div class="row heading"><div><div class="over">DEVICE MONITOR</div><h1>设备总览</h1></div>
+<button class="primary" id="setup"><svg viewBox="0 0 24 24"><path d="M2 8q10-9 20 0M5 12q7-6 14 0M9 16q3-3 6 0M12 20h.1"/></svg>家庭 Wi-Fi 配网</button></div>
+<section class="hero">
+<svg class="circuit" viewBox="0 0 500 200" aria-hidden="true">
+<defs><pattern id="pins" width="10" height="10" patternUnits="userSpaceOnUse"><rect width="5" height="5" fill="#87edff"/></pattern>
+<linearGradient id="chip" x2="1" y2="1"><stop stop-color="#437eb8"/><stop offset="1" stop-color="#112b5c"/></linearGradient>
+<g id="tracks" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M250 70h-66l-39-39H10M250 82h-95l-25-25H90M250 94H60M250 106h-96l-30 30H0M250 118h-65l-55 55H80M250 130h-45l-58 58H20"/><g fill="currentColor"><circle cx="90" cy="57" r="3"/><circle cx="60" cy="94" r="3"/><circle cx="80" cy="173" r="3"/></g></g></defs>
+<g transform="translate(48 0)"><use href="#tracks"/><use href="#tracks" transform="translate(500 200) rotate(180)"/>
+<g transform="translate(250 100) rotate(-12)"><rect x="-70" y="-70" width="140" height="140" rx="25" fill="#19519a" stroke="#4ba7ee"/><rect x="-62" y="-62" width="124" height="124" rx="19" fill="url(#pins)"/>
+<rect x="-52" y="-52" width="104" height="104" rx="10" fill="url(#chip)" stroke="#a1dcff"/><circle cx="-39" cy="-39" r="3" fill="#88f7fb"/><text text-anchor="middle" y="6" fill="white" font-size="21" font-weight="700">RA6W1</text></g></g>
+</svg>
+<div class="heroText"><div id="state" role="status">等待连接</div>
+<h2>EK-RA6W1</h2><p>Arm Cortex-M33 <i></i> FreeRTOS <i></i> MicroClaw</p>
+<div class="actions"><button id="toggle">连接设备</button><button id="refresh">单次读取</button><button id="import" hidden>打开采样 CSV</button><input type="file" id="file" accept=".csv,text/csv" hidden><span id="stamp">USB · J-Link RTT</span></div></div>
+</section>
+<p id="notice" hidden></p>
+<section class="metrics">
+<article><label>运行时间</label><strong id="up">—</strong><small>时 : 分 : 秒</small></article>
+<article><label>空闲堆内存</label><strong id="heap">—</strong><small id="low">最低值待采集</small></article>
+<article><label>处理器主频</label><strong id="clock">—</strong><small>CPU 时钟</small></article>
+<article><label>无线网络</label><strong id="wifi">—</strong><small id="dns">DNS 待采集</small></article>
+</section>
+<div class="split">
+<article class="chart">
+<div class="row"><h3>堆内存趋势</h3><button id="export" disabled>导出 CSV ↓</button></div>
+<div class="legend"><span>空闲</span><span>启动以来最低</span><small id="count">0 个采样点</small></div>
+<canvas aria-label="最近 60 次堆内存采样，单位 KiB"></canvas>
+</article>
+<article class="power">
+<div class="row"><h3>电源监测</h3><small class="tag">采样未接入</small></div>
+<div class="flow"><b>输入</b><span></span><em>Buck-Boost</em><span></span><b>输出</b></div>
+<div class="readings"><div>输入电压<b>— V</b></div><div>输出电压<b>— V</b></div><div>输入电流<b>— A</b></div><div>输出电流<b>— A</b></div></div>
+<small>只读模式 · 未启用功率控制</small></article></div>
+<footer>RA6W1 · 只读监测 <span>最近 60 次读数仅保留在当前页面</span></footer>
+</main>
+<dialog><button id="close" aria-label="关闭">×</button><iframe title="配网步骤" src="./setup.html"></iframe><a href="./setup.html" download="RA6W1-WiFi.html">下载离线配网指引</a></dialog>
+</body></html>

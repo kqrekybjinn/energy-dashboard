@@ -35,7 +35,7 @@ function emptyChannel(letter) { return { letter, enabled:false, label:`通道 ${
 // ---- 应用状态 ---------------------------------------------------------------
 
 const state = {
-  view: "dashboard",
+  view: new URLSearchParams(location.search).get("view") === "settings" ? "settings" : "dashboard",
   cloudConfigured: cloud.configured,
   cloudUser: null, cloudProfile: null, cloudReady: false,
   appVersion: { current: localStorage.getItem(APP_VERSION_KEY) || "", latest: "", checking: true, updateAvailable: false, error: "" },
@@ -220,6 +220,7 @@ function renderDeviceBar() {
     <section class="panel device-bar">
       <div class="device-bar-left">${dot}<span class="device-bar-label">${label}</span></div>
       <div class="device-bar-right">
+        <a href="./ra6w1.html">RA6W1 ↗</a>
         <span class="device-bar-samples">${state.sampleCount} 点</span>
       </div>
     </section>
@@ -820,6 +821,7 @@ function renderData() {
 
 function renderSettings() {
   view.innerHTML = `
+    <section class="panel"><a href="./ra6w1.html">RA6W1 开发板监测与 Wi-Fi 配网 ↗</a></section>
     ${renderDeviceConfigPanel()}
     ${renderAccountHero()}
     ${renderAccountPanel()}
