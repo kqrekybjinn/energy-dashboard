@@ -1,8 +1,8 @@
-const CACHE_NAME = "energy-dashboard-v14";
+const CACHE_NAME = "energy-dashboard-v15";
 const CORE_ASSETS = [
   "./",
   "./ra6w1.html", "./ra6w1.css", "./ra6w1.js", "./ra6w1-ask.js", "./setup.html",
-  "./ra6w1-power.js", "./ra6w1-power.json",
+  "./ra6w1-power.js", "./ra6w1-power.json", "./ra6w1-supply.js",
   "./index.html",
   "./styles.css",
   "./app.js",

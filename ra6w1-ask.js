@@ -1,4 +1,4 @@
-const wifiState = {ipv4_up:"已连接",setup:"配网中",associating:"连接中",waiting_for_hotspot:"等待热点"};
+const wifiState = {ipv4_up:"已连接",setup:"配网模式",associating:"正在联网",waiting_for_hotspot:"等待联网",waiting_for_network:"等待联网"};
 export const benchQuery = /功耗|子板电流|j6|外部测量口/i;
 
 function duration(ms) {

@@ -1,4 +1,5 @@
 import { cloud } from "./cloud.js";
+import { updateSupply } from "./ra6w1-supply.js";
 import { answerFromSample, benchQuery } from "./ra6w1-ask.js";
 import "./ra6w1-power.js";
 
@@ -130,6 +131,8 @@ el("speak").onclick = () => {
 };
 
 function setSample(row,source,ttl) {
+  if (!row) updateSupply(null,false);
+  else if (source==="云端快照") updateSupply(row.supply ?? null,false);
   if (!row && sample && !benchReply) {
     stopPlayback();
     el("reply").hidden = true;
@@ -217,7 +220,7 @@ function render(r) {
   el("low").textContent="最低 "+(r.heap_min_ever_bytes/1024).toFixed(1)+" KiB";
   el("clock").innerHTML=(r.clock_hz/1e6)+" <span>MHz</span>";
   el("clockSource").textContent=receiving ? "固件配置值" : "上报值";
-  el("wifi").textContent=({ipv4_up:"已连接",setup:"配网中",associating:"连接中",waiting_for_hotspot:"等待热点"})[r.wifi] || "未就绪";
+  el("wifi").textContent=({ipv4_up:"已连接",setup:"配网模式",associating:"正在联网",waiting_for_network:"等待联网",waiting_for_hotspot:"等待联网"})[r.wifi] || "未就绪";
   el("dns").textContent="DNS "+(r.dns==="ok"?"正常":r.dns || "未知");
   el("stamp").textContent="最近采集 "+time(r.at);
   el("count").textContent=rows.length+" 个采样点";
@@ -271,10 +274,12 @@ document.addEventListener("visibilitychange",()=>{
 let monitoring=false, generation=0, expiry;
 const columns="uptime_ms,clock_hz,heap_free_bytes,heap_min_ever_bytes,tool_calls,errors,wifi,dns,at";
 
-let stream, watchdog, receiving=false;
+let stream, watchdog, supplyTimeout, receiving=false;
 
 function closeStream() {
   clearTimeout(watchdog);
+  clearTimeout(supplyTimeout);
+  updateSupply(null,false);
   receiving=false;
   stream?.end(true);
   stream=null;
@@ -297,8 +302,20 @@ async function openStream() {
     }));
     client.on("error",()=>console.warn("MQTT 连接失败，使用 Supabase 快照"));
     client.on("message",(topic,bytes,packet)=>{
-      if (current!==generation || topic!=="ra6w1/live" || packet.retain || bytes.length!==24 || bytes[0]!==1) return;
+      if (current!==generation || topic!=="ra6w1/live" || packet.retain) return;
       const v=new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength);
+      if (bytes.length===20 && bytes[0]===2 && receiving) {
+        const s={rev:v.getUint32(4),ack:v.getUint32(8),mv:v.getUint16(12),ma:v.getUint16(14),
+          ovp_mv:v.getUint16(16),ocp_ma:v.getUint16(18),mode:bytes[1]&1?"CC":"CV",
+          enabled:Boolean(bytes[1]&2),source:["boot","page","feishu"][bytes[2]]};
+        if (!s.rev || !s.source || bytes[1]>3 || s.mv>24000 || s.ma>3000 ||
+            s.ovp_mv>26000 || s.ocp_ma>3500 || s.ovp_mv<s.mv || s.ocp_ma<s.ma) return;
+        clearTimeout(supplyTimeout);
+        updateSupply(s,true);
+        supplyTimeout=setTimeout(()=>updateSupply(null,false),5000);
+        return;
+      }
+      if (bytes.length!==24 || bytes[0]!==1) return;
       const r={at:Date.now(),uptime_ms:v.getUint32(4),clock_hz:160000000,
         heap_free_bytes:v.getUint32(8),heap_min_ever_bytes:v.getUint32(12),
         tool_calls:v.getUint32(16),errors:v.getUint32(20),wifi:"ipv4_up",
@@ -317,6 +334,7 @@ async function openStream() {
       showServices(r);
       clearTimeout(watchdog);
       watchdog=setTimeout(()=>{
+        clearTimeout(supplyTimeout);
         setSample(null);
         receiving=false;
         state("实时数据中断 · 正在获取快照");

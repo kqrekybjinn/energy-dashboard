@@ -3,31 +3,59 @@
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#f3f6fa">
-<title>RA6W1 · 能源管理终端</title>
+<title>RA6W1 · 直流电源</title>
 <link rel="stylesheet" href="./ra6w1.css">
 <script type="module" src="./ra6w1.js"></script>
 </head>
 <body>
 <header><div class="bar">
 <a class="brand" href="./index.html"><svg width="34" height="34" viewBox="0 0 36 36"><rect width="36" height="36" rx="10" fill="#2068ef"/><path fill="white" d="M20 4 8 21h9l-2 11 13-18h-9z"/></svg>能源管理终端</a>
-<nav><a href="./index.html">能源看板</a><b>开发板监测</b></nav>
+<nav><a href="./index.html">能源看板</a><b>电源控制台</b></nav>
 <a href="./index.html" id="user">账号与设置 ↗</a>
 </div></header>
 <main>
-<div class="row heading"><div><div class="over">DEVICE MONITOR</div><h1>设备总览</h1></div>
-<button class="primary" id="setup"><svg viewBox="0 0 24 24"><path d="M2 8q10-9 20 0M5 12q7-6 14 0M9 16q3-3 6 0M12 20h.1"/></svg>家庭 Wi-Fi 配网</button></div>
-<section class="hero">
-<svg class="circuit" viewBox="0 0 500 200" aria-hidden="true">
-<defs><pattern id="pins" width="10" height="10" patternUnits="userSpaceOnUse"><rect width="5" height="5" fill="#87edff"/></pattern>
-<linearGradient id="chip" x2="1" y2="1"><stop stop-color="#437eb8"/><stop offset="1" stop-color="#112b5c"/></linearGradient>
-<g id="tracks" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M250 70h-66l-39-39H10M250 82h-95l-25-25H90M250 94H60M250 106h-96l-30 30H0M250 118h-65l-55 55H80M250 130h-45l-58 58H20"/><g fill="currentColor"><circle cx="90" cy="57" r="3"/><circle cx="60" cy="94" r="3"/><circle cx="80" cy="173" r="3"/></g></g></defs>
-<g transform="translate(48 0)"><use href="#tracks"/><use href="#tracks" transform="translate(500 200) rotate(180)"/>
-<g transform="translate(250 100) rotate(-12)"><rect x="-70" y="-70" width="140" height="140" rx="25" fill="#19519a" stroke="#4ba7ee"/><rect x="-62" y="-62" width="124" height="124" rx="19" fill="url(#pins)"/>
-<rect x="-52" y="-52" width="104" height="104" rx="10" fill="url(#chip)" stroke="#a1dcff"/><circle cx="-39" cy="-39" r="3" fill="#88f7fb"/><text text-anchor="middle" y="6" fill="white" font-size="21" font-weight="700">RA6W1</text></g></g>
-</svg>
-<div class="heroText"><div id="state" role="status">等待连接</div>
-<h2>EK-RA6W1</h2><p>Arm Cortex-M33 <i></i> FreeRTOS <i></i> MicroClaw</p>
-<div class="actions"><button id="toggle">连接设备</button><button id="refresh">单次读取</button><button id="remote" hidden>云端监测</button><button id="import" hidden>打开采样 CSV</button><input type="file" id="file" accept=".csv,text/csv" hidden><span id="stamp">USB · J-Link RTT</span></div></div>
+<div class="row heading"><div><div class="over">EK-RA6W1　/　DC SUPPLY</div><h1>直流电源</h1></div>
+<button class="primary" id="setup"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 8q10-9 20 0M5 12q7-6 14 0M9 16q3-3 6 0M12 20h.1"/></svg>Wi-Fi 配网</button></div>
+<section class="instrument" aria-label="直流电源台架">
+<div class="display">
+<div class="source-bar">
+<div id="state" role="status">等待连接</div>
+<div class="actions"><button id="toggle">连接设备</button><button id="refresh">单次读取</button><button id="remote" hidden>云端监测</button></div>
+</div>
+<div class="supply-head"><b>板端设定</b><span id="confirmedMode">—</span><span id="stamp">USB · J-Link RTT</span></div>
+<div class="dials">
+<div class="volts"><div><output id="readV">––.––</output><span>V</span></div><small>过压保护 <b id="readOVP">— V</b></small></div>
+<div class="amps"><div><output id="readA">–.––</output><span>A</span></div><small>过流保护 <b id="readOCP">— A</b></small></div>
+</div>
+<div class="supply-meter"><span>输出实测</span><b>— V</b><b>— A</b><b>— W</b></div>
+<div class="output-line">
+<div><b id="outState">台架状态未知</b><small><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3M12 14v3"/></svg>功率板未接 · 硬件输出锁定</small></div>
+<button id="outToggle" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2v10M7 5a9 9 0 1 0 10 0"/></svg><span>台架开关</span></button>
+</div>
+</div>
+<form id="supplyForm" novalidate>
+<div class="supply-mode"><h2>参数设置</h2>
+<div class="mode-choices" role="group" aria-label="目标模式">
+<label><input type="radio" name="mode" value="CV" checked><span>CV 恒压</span></label>
+<label><input type="radio" name="mode" value="CC"><span>CC 恒流</span></label>
+</div></div>
+<div class="supply-presets" role="group" aria-label="快速填入设定">
+<span>预设</span>
+<button type="button" data-pre="3300">3.3 V</button>
+<button type="button" data-pre="5000">5 V</button>
+<button type="button" data-pre="9000">9 V</button>
+<button type="button" data-pre="12000">12 V</button>
+</div>
+<div class="tuning">
+<div><label for="mv"><span id="vLabel">设定电压</span> <small>V</small></label><div class="stepper"><button type="button" aria-label="调低电压" data-dir="-1">−</button><input id="mv" type="number" inputmode="decimal" value="5.00" min="0" max="24" step="0.01" required><button type="button" aria-label="调高电压" data-dir="1">+</button></div></div>
+<div><label for="ma"><span id="iLabel">限流</span> <small>A</small></label><div class="stepper"><button type="button" aria-label="调低电流" data-dir="-1">−</button><input id="ma" type="number" inputmode="decimal" value="1.00" min="0" max="3" step="0.01" required><button type="button" aria-label="调高电流" data-dir="1">+</button></div></div>
+<div><label for="ovp_mv">过压保护 OVP <small>V</small></label><div class="stepper"><button type="button" aria-label="调低过压保护" data-dir="-1">−</button><input id="ovp_mv" type="number" inputmode="decimal" value="6.00" min="0.1" max="26" step="0.01" required><button type="button" aria-label="调高过压保护" data-dir="1">+</button></div></div>
+<div><label for="ocp_ma">过流保护 OCP <small>A</small></label><div class="stepper"><button type="button" aria-label="调低过流保护" data-dir="-1">−</button><input id="ocp_ma" type="number" inputmode="decimal" value="1.20" min="0.01" max="3.5" step="0.01" required><button type="button" aria-label="调高过流保护" data-dir="1">+</button></div></div>
+</div>
+<p id="draftHint" role="status">本地预览，连接后可应用设置。</p>
+<div class="control-actions"><button type="button" id="useLatest" disabled>恢复板端值</button><button type="submit" id="applySupply" disabled>应用设置</button></div>
+</form>
+<div class="supply-event"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg><span id="supplyEvent" role="status">等待板端同步</span><button id="import" hidden>打开采样 CSV</button><input type="file" id="file" accept=".csv,text/csv" hidden></div>
 </section>
 <p id="services" hidden></p><p id="notice" role="status" hidden></p>
 <article class="assistant" aria-labelledby="assistantTitle">
@@ -71,9 +99,15 @@
 <div class="row"><h3>电源监测</h3><small class="tag">采样未接入</small></div>
 <div class="flow"><b>输入</b><span></span><em>Buck-Boost</em><span></span><b>输出</b></div>
 <div class="readings"><div>输入电压<b>— V</b></div><div>输出电压<b>— V</b></div><div>输入电流<b>— A</b></div><div>输出电流<b>— A</b></div></div>
-<small>只读模式 · 未启用功率控制</small></article></div>
+<small>当前仅验证设定与台架开关，功率级保持断开。</small></article></div>
 <article id="benchPower" hidden></article>
-<footer>RA6W1 · 只读监测 <span>最近 60 次读数仅保留在当前页面</span></footer>
+<footer>EK-RA6W1 · Buck-Boost <span>最近 60 次读数仅保留在当前页面</span></footer>
 </main>
 <dialog><button id="close" aria-label="关闭">×</button><iframe title="配网步骤" src="./setup.html"></iframe><a href="./setup.html" download="RA6W1-WiFi.html">下载离线配网指引</a></dialog>
+<dialog id="supplyConfirm" aria-labelledby="confirmTitle">
+<h3 id="confirmTitle">开启台架输出？</h3>
+<p id="confirmSet"></p>
+<p>仅切换板端台架状态。硬件输出保持锁定。</p>
+<div class="control-actions"><button id="outCancel" autofocus>取消</button><button id="outAccept">确认开启</button></div>
+</dialog>
 </body></html>

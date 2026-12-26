@@ -210,6 +210,13 @@ export const cloud = {
     });
   },
 
+  async requestSupply(settings) {
+    const session = await getValidSession(normalizedConfig);
+    return restFetch(normalizedConfig, "/rpc/ra6w1_request_supply", {
+      method: "POST", token: session.access_token, body: settings, signal: AbortSignal.timeout(8000),
+    });
+  },
+
   async boardStatus() {
     const session = await getValidSession(normalizedConfig);
     return restFetch(normalizedConfig, "/rpc/ra6w1_latest", {

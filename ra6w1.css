@@ -8,11 +8,8 @@ a{color:inherit;text-decoration:none}a:hover{color:var(--blue)}
 .row,footer{justify-content:space-between}.heading{margin:28px 0 18px}.over{font-size:11px;letter-spacing:2px;color:var(--blue);font-weight:700}h1{font-size:28px}
 button{font:inherit;cursor:pointer;border:1px solid #dae3ef;padding:8px 15px;border-radius:9px;font-size:14px;font-weight:600;gap:8px;color:#23405d;background:white}button:hover{filter:brightness(.95)}button:disabled{opacity:.55;cursor:default}
 .primary{background:var(--blue);color:white;padding:11px 17px;border:0}.primary svg{width:21px;fill:none;stroke:white;stroke-linecap:round;stroke-width:2}
-.hero{position:relative;overflow:hidden;background:radial-gradient(ellipse at 83% 46%,#1e69b2 0,transparent 47%),linear-gradient(110deg,#101e3d,#153a71);color:white;border-radius:18px;padding:24px 32px}
-.circuit{position:absolute;right:0;height:100%;top:0;color:#60c6ff99}.heroText{position:relative;width:fit-content}
 #state{display:inline-flex;align-items:center;gap:7px;color:#e4efff;font-size:13px}#state:before{content:"";width:8px;height:8px;background:#ffbf58;border-radius:50%}#state.live:before{background:#46ebbc;box-shadow:0 0 9px #46ebbc}
-h2{font-size:34px;letter-spacing:.5px}.hero p,#stamp{color:#c1d3eb;font-size:14px}i:after{content:"/";margin:0 7px;opacity:.6}
-.actions{gap:10px;margin-top:22px}.actions button{padding:7px 15px}#refresh{background:#ffffff0c;border-color:#ffffff4d;color:white}#stamp{margin-left:6px;font-size:13px}
+h2{font-size:34px;letter-spacing:.5px}
 #notice{color:#8b5316;margin-top:14px;font-size:14px}
 .metrics,.split,.readings{display:grid;gap:16px;margin-top:18px}.metrics{grid-template-columns:repeat(4,1fr)}.split{grid-template-columns:minmax(0,1.65fr) minmax(340px,1fr)}
 article{background:white;border:1px solid #dfe6f0;box-shadow:0 3px 6px #16386403;border-radius:15px;padding:22px 24px}
@@ -25,8 +22,8 @@ h3{font-size:18px}#export,.tag{font-size:12px;padding:6px 10px}.tag{background:#
 .flow{margin:23px 0;background:#f4f7fb;padding:16px;gap:7px;border-radius:10px;font-size:13px;color:#455f85}.flow span{flex:1;border-top:1px dashed #a2b7d1}.flow em{font-style:normal;border:1px solid #c8d9f5;padding:6px 9px;color:#1c60bc;border-radius:6px;background:white;font-weight:600}
 .readings{grid-template-columns:1fr 1fr;margin-bottom:18px}.readings b{display:block;font-size:18px;font-weight:500;color:#233853}
 footer{margin:24px 0 30px}dialog{padding:0;border:none;border-radius:16px;width:min(430px,94vw);text-align:center;color:var(--blue)}dialog::backdrop{background:#09182b88}#close{position:absolute;top:10px;right:10px;border:none;font-size:22px}iframe{border:0;width:100%;height:min(500px,73dvh)}dialog a{display:block;padding:8px 0 19px;font-size:14px}
-@media(max-width:900px){.circuit{right:-85px;opacity:.7}.split{grid-template-columns:1fr}.metrics{grid-template-columns:1fr 1fr}.bar{gap:30px}}
-@media(max-width:660px){nav,.circuit{display:none}.bar{height:60px}.brand{font-size:17px}h1{font-size:23px}.heading{margin:18px 0 12px}.primary{font-size:13px;padding:10px}.hero{padding:20px}h2{font-size:29px}.hero p{font-size:13px}.actions{flex-wrap:wrap}#stamp{margin:0;flex-basis:100%}.metrics,.split{gap:10px;margin-top:10px}article{padding:15px}strong{font-size:23px}strong span{font-size:13px}small,.legend,footer{font-size:12px}.legend{gap:10px}footer{display:block}footer span{display:block}#user{font-size:12px}.over{font-size:9px}}
+@media(max-width:900px){.split{grid-template-columns:1fr}.metrics{grid-template-columns:1fr 1fr}.bar{gap:30px}}
+@media(max-width:660px){nav{display:none}.bar{height:60px}.brand{font-size:17px}h1{font-size:23px}.heading{margin:18px 0 12px}.primary{font-size:13px;padding:10px}h2{font-size:29px}.actions{flex-wrap:wrap}.metrics,.split{gap:10px;margin-top:10px}article{padding:15px}strong{font-size:23px}strong span{font-size:13px}small,.legend,footer{font-size:12px}.legend{gap:10px}footer{display:block}footer span{display:block}#user{font-size:12px}.over{font-size:9px}}
 
 #services{margin-top:14px;color:#345479;font-size:14px}.actions{flex-wrap:wrap}#user{max-width:38%;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
 [hidden]{display:none!important}
@@ -61,13 +58,8 @@ button:focus-visible,a:focus-visible{outline:3px solid #66a8fc;outline-offset:2p
 }
 @media(max-width:660px){
   .bar{height:52px;gap:10px}
-  .heading{margin:12px 0}.over{display:none}
-  .hero{padding:16px 18px;border-radius:15px}
-  .circuit{display:block;height:auto;width:76%;top:0;right:-14%;opacity:.72}
-  .heroText{width:100%}.hero p{display:none}
-  .actions{gap:8px;margin-top:11px}
-  .actions button,.primary{min-height:44px}
-  #import{color:white;background:#153a71;border-color:#7694bb}
+  .heading{margin:12px 0}
+  .primary{min-height:44px}
   .assistant{padding:14px;margin-top:10px;gap:8px}
   .suggestions{display:grid;grid-template-columns:repeat(4,1fr);gap:5px}
   .suggestions button{justify-content:center;font-size:12px;padding:0;min-height:40px}
@@ -97,4 +89,106 @@ button:focus-visible,a:focus-visible{outline:3px solid #66a8fc;outline-offset:2p
   .pm-values b{font-size:18px}
   .pm-tabs button{padding:6px;flex:auto;font-size:13px}
   #benchPower .tag{padding:4px;font-size:11px}
+}
+
+/* DC supply */
+.instrument{background:#fff;border:1px solid #d6dfeb;border-radius:20px;overflow:hidden;display:grid;grid-template-columns:minmax(0,1.08fr) minmax(0,1fr);box-shadow:0 10px 30px #122c5108}
+.instrument svg{width:19px;height:19px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex-shrink:0}
+.instrument button,.control-actions button{min-height:42px;justify-content:center;line-height:1.35}
+.display,#supplyForm{padding:24px 28px;display:flex;flex-direction:column;min-width:0}
+.display{background:linear-gradient(155deg,#132c46 0%,#0b182b 70%);color:white;justify-content:space-between}
+.source-bar,.supply-head,.dials,.output-line,.output-line small,.supply-meter,.supply-mode,.supply-presets,.control-actions,.supply-event,.stepper,.tuning label,.mode-choices{display:flex;align-items:center;gap:10px}
+.source-bar,.output-line,.supply-mode,.supply-meter,.tuning label{justify-content:space-between}
+.source-bar{gap:6px;flex-wrap:wrap;border-bottom:1px solid #ffffff22;padding-bottom:16px}
+.actions{margin:0;gap:6px}.actions button{border:1px solid #ffffff40;background:#ffffff0d;color:#fff;padding:6px 14px;font-size:13px;min-height:38px}
+#state{font-weight:500;font-size:14px}
+.supply-head{margin-top:18px;font-size:14px;line-height:1.4}
+#confirmedMode{font:700 12px/1.6 Consolas,monospace;letter-spacing:1px;background:#b2cfff26;color:#e0efff;border-radius:4px;padding:0 6px}
+#stamp{flex:auto;margin-left:auto;font-size:12px;color:#b6c9df;text-align:right;font-variant-numeric:tabular-nums}
+.dials{margin:9px 0 18px;gap:12px}
+.dials>div{flex:1;min-width:0}
+.volts{color:#5cf3c5}.amps{color:#76c5ff;border-left:1px solid #ffffff24;padding-left:24px}
+.dials output{font:600 clamp(41px,5vw,63px)/1.25 Consolas,"SFMono-Regular",monospace;font-variant-numeric:tabular-nums;letter-spacing:-.055em;text-shadow:0 0 24px #59cfff36}
+.dials span{margin-left:10px;font-size:23px;font-weight:500}
+.dials small{display:flex;gap:8px;flex-wrap:wrap;color:#afc5d9;font-size:13px}.dials b{font-weight:500;color:#eff8ff;font-variant-numeric:tabular-nums}
+.supply-meter{padding:13px 16px;background:#050f1c80;border:1px solid #ffffff10;border-radius:9px;font-size:13px;color:#9fb7cd}.supply-meter b{font:500 16px Consolas,monospace;color:#d9e6f2}
+.output-line{margin-top:24px}
+.output-line b{font-size:16px;font-weight:600}
+.output-line small{gap:5px;color:#bfcede;font-size:13px;margin-top:5px}
+.output-line small svg{width:15px;height:15px;color:#ffc270}
+#outToggle{background:#162c40;color:#8dffdb;border:1px solid #4cbea4;min-height:52px;padding:10px 22px;border-radius:12px;box-shadow:inset 0 -2px 0 #0003;flex-shrink:0}
+#outToggle.is-on{background:#f9a548;border-color:#f9a548;color:#1e1c12}
+#outToggle:disabled{color:#bed0e2;background:#293b51;border-color:#415367;opacity:.85}
+.supply-mode h2{font-size:18px;letter-spacing:0}
+.mode-choices{gap:2px;padding:3px;border-radius:10px;background:#eff3f9}
+.mode-choices label{position:relative;cursor:pointer;color:#546781;font-size:14px;font-weight:600}
+.mode-choices input{position:absolute;opacity:0}
+.mode-choices span{display:block;border-radius:8px;padding:8px 15px}
+.mode-choices input:checked+span{background:white;color:var(--blue);box-shadow:0 1px 5px #29497426}
+.mode-choices input:focus-visible+span{outline:2px solid var(--blue)}
+.supply-presets{margin:16px 0 18px;color:var(--muted);font-size:13px}
+.supply-presets button{flex:1;min-height:36px;padding:6px 4px;background:#f8fafd;border-color:#e3e9f4;font-weight:500;font-size:14px}
+.supply-presets button:hover{background:#edf4ff;color:var(--blue);border-color:#abc4ed;filter:none}
+.tuning{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:15px 20px}
+.tuning label{margin-bottom:6px;color:#364961;font-size:14px;font-weight:500}
+.stepper{gap:0;border:1px solid #d1dce9;overflow:hidden;border-radius:10px;background:#f2f6fb}
+.stepper:focus-within{border-color:#3d86ed;box-shadow:0 0 0 3px #2470ed18}
+.stepper input{font:600 21px/1.2 Consolas,"SFMono-Regular",monospace;color:#152842;padding:10px 0;width:0;min-width:0;flex:1;text-align:center;appearance:textfield;border:0;background:white;outline:0}
+.stepper input::-webkit-inner-spin-button,.stepper input::-webkit-outer-spin-button{appearance:none;margin:0}
+.stepper button{border:0;border-radius:0;background:transparent;width:42px;font-size:20px;font-weight:400;padding:0;align-self:stretch;touch-action:manipulation}
+.stepper button:hover{background:#e2ecfa;color:#1555c6}
+.stepper button:focus-visible{outline-offset:-3px}
+#draftHint{margin:12px 0;color:var(--muted);font-size:13px}
+#draftHint.warning{color:#9d4912}
+.control-actions{margin-top:auto}
+.control-actions button{min-height:46px;padding:10px 16px}
+#applySupply,#outAccept{flex:1;color:white;background:var(--blue);border:0}
+.supply-event{grid-column:1/-1;padding:12px 24px;border-top:1px solid #e1e9f2;font-size:13px;color:#41617f;background:#f9fbff;min-height:50px;line-height:1.6}
+.supply-event svg{color:#2876ee}
+#import{min-height:34px;margin-left:auto;flex-shrink:0;white-space:nowrap;font-size:12px;font-weight:500;color:#355a80;background:white;border-color:#d8e0ec}
+#supplyConfirm{padding:24px;color:#172840;text-align:left}
+#supplyConfirm p{margin:12px 0 20px;color:var(--muted)}
+#supplyConfirm #confirmSet{font:600 20px Consolas,monospace;color:#143561;background:#f3f7ff;padding:13px;border-radius:9px}
+@media(max-width:1050px){
+.display,#supplyForm{padding:22px 20px}.tuning{gap:14px}.amps{padding-left:16px}.dials span{font-size:20px;margin-left:6px}
+}
+@media(max-width:865px){
+.instrument{grid-template-columns:1fr}.display,#supplyForm{padding:22px 26px}.dials output{font-size:clamp(39px,9vw,60px)}
+}
+@media(max-width:580px){
+.bar,main{width:94%}
+.instrument{border-radius:15px}
+.display,#supplyForm{padding:15px}
+.heading{margin:13px 3px}
+.heading .over{display:block;letter-spacing:1.3px;font-size:10px}
+.heading h1{font-size:21px}
+.source-bar{padding-bottom:11px}
+#state{font-size:13px}.actions button{min-height:38px;padding:6px 11px;font-size:13px}
+.supply-head{margin-top:14px;gap:7px;font-size:13px}
+#stamp{font-size:11px}
+.dials{gap:6px;margin:7px 0 13px}.amps{padding-left:15px}
+.dials output{font-size:clamp(34px,10.6vw,52px)}
+.dials span{margin-left:5px;font-size:18px}
+.dials small{font-size:12px;gap:5px}
+.output-line{margin-top:14px;gap:6px}
+.output-line b{font-size:15px}.output-line small{font-size:12px}
+#outToggle{min-height:46px;padding:7px 12px;font-size:14px}
+.supply-meter{padding:9px 12px;font-size:12px}.supply-meter b{font-size:14px}
+.supply-mode h2{font-size:16px}.mode-choices span{padding:7px 11px;font-size:13px}
+.supply-presets{gap:6px;margin:12px 0}.supply-presets button{min-height:37px;font-size:13px}
+.tuning{gap:10px}.tuning label{font-size:13px;margin-bottom:4px}
+.stepper button{width:clamp(32px,10.2vw,42px)}.stepper input{font-size:19px;padding:11px 0}
+#draftHint{font-size:12px;margin:11px 0}
+.supply-event{padding:8px 14px;gap:6px;font-size:12px}
+#import{padding:5px 7px}
+}
+@media(max-width:365px){
+.display,#supplyForm{padding:12px}
+.stepper input{font-size:16px}
+#outToggle{padding:7px;font-size:13px}
+.mode-choices span{padding:7px 9px}
+.dials small,.output-line small{font-size:11px}
+.dials output{font-size:10vw}
+.supply-head{flex-wrap:wrap}
+#stamp{max-width:68%}
 }
