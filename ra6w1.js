@@ -1,4 +1,6 @@
 import { cloud } from "./cloud.js";
+import { answerFromSample, benchQuery } from "./ra6w1-ask.js";
+import "./ra6w1-power.js";
 
 const el = id => document.getElementById(id);
 const local = location.origin === "http://127.0.0.1:8766";
@@ -7,6 +9,134 @@ const canvas = document.querySelector("canvas");
 const dialog = document.querySelector("dialog");
 const time = at => new Date(at).toTimeString().slice(0,8);
 let running = false, timer;
+let sample, benchReply=false;
+const question = el("question");
+const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+const canListen = window.isSecureContext && Boolean(Recognition);
+const canSpeak = "speechSynthesis" in window && "SpeechSynthesisUtterance" in window;
+const hint = (canListen ? "语音可能由浏览器在线识别。确认文字后点查询。"
+  : "当前浏览器无法语音输入，可打字或使用键盘听写。") + (canSpeak ? "" : "当前浏览器无法朗读。");
+el("voiceHint").textContent = hint;
+el("mic").hidden = !canListen;
+el("speak").hidden = !canSpeak;
+let listening, speaking;
+
+function updateInput() {
+  const active = Boolean(listening);
+  question.readOnly = active;
+  el("mic").setAttribute("aria-pressed",String(active));
+  el("mic").setAttribute("aria-label",active ? "结束录音" : "语音输入");
+  el("send").disabled = active || !question.value.trim();
+}
+question.oninput = updateInput;
+
+function stopPlayback() {
+  if (!speaking) return;
+  speaking = null;
+  speechSynthesis.cancel();
+  el("speak").textContent = "朗读";
+}
+
+function stopListening() {
+  if (!listening) return;
+  listening.abort();
+  listening = null;
+  el("voiceHint").textContent = hint;
+  updateInput();
+}
+
+el("mic").onclick = () => {
+  if (listening) {
+    listening.stop();
+    el("voiceHint").textContent = "正在识别…";
+    return;
+  }
+  stopPlayback();
+  const input = new Recognition();
+  input.lang = "zh-CN";
+  input.interimResults = true;
+  input.onresult = event => {
+    if (input!==listening) return;
+    question.value = Array.from(event.results,part=>part[0].transcript).join("").slice(0,question.maxLength);
+  };
+  input.onerror = event => {
+    if (input!==listening) return;
+    const errors = {
+      "not-allowed":"请在浏览器设置中允许麦克风访问，或直接打字。",
+      "service-not-allowed":"浏览器不允许语音识别，请用键盘听写。",
+      "audio-capture":"麦克风不可用，请检查设备或使用键盘。",
+      "network":"语音服务连接失败，可用键盘听写。",
+      "no-speech":"没有听清，请再试一次或打字。"
+    };
+    el("voiceHint").textContent = errors[event.error] || "语音识别不可用，请改用文字。";
+    listening = null;
+    updateInput();
+  };
+  input.onend = () => {
+    if (input!==listening) return;
+    listening = null;
+    el("voiceHint").textContent = question.value.trim() ? "请确认识别文字，再点查询。" : hint;
+    updateInput();
+  };
+  try {
+    input.start();
+    listening = input;
+    el("voiceHint").textContent = "正在听，说完后停顿或点方块结束。";
+    updateInput();
+  } catch (error) {
+    console.warn("无法启动语音识别",error.name);
+    el("voiceHint").textContent = "无法启动麦克风，可改用键盘听写。";
+  }
+};
+
+for (const button of document.querySelectorAll("[data-query]")) {
+  button.onclick = () => {
+    stopListening();
+    question.value = button.dataset.query;
+    updateInput();
+  };
+}
+
+el("ask").onsubmit = event => {
+  event.preventDefault();
+  if (listening || !question.value.trim()) return;
+  question.blur();
+  stopPlayback();
+  const now = Date.now();
+  const text = answerFromSample(question.value,sample,now);
+  benchReply = benchQuery.test(question.value.replace(/\s/g,""));
+  el("seePower").hidden = !benchReply || !el("benchPower").dataset.answer;
+  el("replyAt").textContent = benchReply ? "台架记录 · 历史数据" : sample && now<sample.until
+    ? sample.source+" · "+time(sample.row.at) : "设备查询";
+  el("answer").textContent = text;
+  el("reply").hidden = false;
+  el("voiceHint").textContent = hint;
+};
+
+el("speak").onclick = () => {
+  if (speaking) return stopPlayback();
+  stopListening();
+  const voice = new SpeechSynthesisUtterance(el("replyAt").textContent+"。"+el("answer").textContent);
+  voice.lang = "zh-CN";
+  voice.onend = voice.onerror = event => {
+    if (voice!==speaking) return;
+    if (event.type==="error") el("voiceHint").textContent = "朗读失败，请检查系统中文语音设置。";
+    el("speak").textContent = "朗读";
+    speaking = null;
+  };
+  speaking = voice;
+  el("speak").textContent = "停止";
+  speechSynthesis.speak(voice);
+};
+
+function setSample(row,source,ttl) {
+  if (!row && sample && !benchReply) {
+    stopPlayback();
+    el("reply").hidden = true;
+  }
+  sample = row ? {row,source,until:Date.now()+ttl} : null;
+  el("askMode").textContent = row ? "只读 · "+source : "只读 · 暂无新数据";
+}
 
 el("setup").onclick = () => dialog.showModal();
 el("close").onclick = () => dialog.close();
@@ -77,6 +207,7 @@ function draw() {
 new ResizeObserver(draw).observe(canvas);
 
 function render(r) {
+  canvas.closest(".chart").hidden=false;
   if (rows.length && r.uptime_ms<rows.at(-1).uptime_ms) rows.length=0;
   rows.push(r);
   if (rows.length>60) rows.shift();
@@ -85,6 +216,7 @@ function render(r) {
   el("heap").innerHTML=(r.heap_free_bytes/1024).toFixed(1)+" <span>KiB</span>";
   el("low").textContent="最低 "+(r.heap_min_ever_bytes/1024).toFixed(1)+" KiB";
   el("clock").innerHTML=(r.clock_hz/1e6)+" <span>MHz</span>";
+  el("clockSource").textContent=receiving ? "固件配置值" : "上报值";
   el("wifi").textContent=({ipv4_up:"已连接",setup:"配网中",associating:"连接中",waiting_for_hotspot:"等待热点"})[r.wifi] || "未就绪";
   el("dns").textContent="DNS "+(r.dns==="ok"?"正常":r.dns || "未知");
   el("stamp").textContent="最近采集 "+time(r.at);
@@ -94,6 +226,7 @@ function render(r) {
 }
 
 function stop(label) {
+  setSample(null);
   running=false;
   clearTimeout(timer);
   el("toggle").textContent="连接设备";
@@ -107,6 +240,7 @@ async function read() {
     const response=await fetch("./api/status",{headers:{"X-RA6W1":"read"},cache:"no-store",signal:AbortSignal.timeout(8000)});
     if (!response.ok) throw new Error("读取失败 "+response.status);
     const r=await response.json();
+    setSample(r,"USB 采集",10000);
     render(r);
     notice("");
     state(running?"实时采集中 · J-Link RTT":"单次采样完成",running);
@@ -127,6 +261,11 @@ el("toggle").onclick=()=>{
 };
 el("refresh").onclick=()=>{clearTimeout(timer);read()};
 document.addEventListener("visibilitychange",()=>{
+  if (document.hidden) {
+    stopListening();
+    stopPlayback();
+    setSample(null);
+  }
   if (document.hidden && running) stop("已暂停 · 页面切到后台");
 });
 let monitoring=false, generation=0, expiry;
@@ -172,11 +311,13 @@ async function openStream() {
         state("实时监测 · EMQX",true);
         notice("");
       }
+      setSample(r,"EMQX",4000);
       render(r);
       el("stamp").textContent="收到于 "+time(r.at)+"."+String(r.at%1000).padStart(3,"0");
       showServices(r);
       clearTimeout(watchdog);
       watchdog=setTimeout(()=>{
+        setSample(null);
         receiving=false;
         state("实时数据中断 · 正在获取快照");
         readCloud();
@@ -193,6 +334,7 @@ function showServices(r) {
 }
 
 function pauseCloud() {
+  setSample(null);
   closeStream();
   monitoring=false;
   generation++;
@@ -208,6 +350,7 @@ async function readCloud() {
     if (current!==generation || receiving) return;
     clearTimeout(expiry);
     if (!r) {
+      setSample(null);
       state("等待首次上报");
       notice("还没有收到板子的读数。");
     } else {
@@ -216,11 +359,13 @@ async function readCloud() {
       el("stamp").textContent="收到于 "+new Date(r.at).toLocaleString();
       showServices(r);
       const stale=()=>{
+        setSample(null);
         state("数据已过期 · 设备可能离线");
         notice("超过 45 秒没有新上报，以下为最后一次读数。");
       };
       if (r.age_s>=45) stale();
       else {
+        setSample(r,"云端快照",(45-r.age_s)*1000);
         state("云端快照 · Supabase",true);
         notice("");
         expiry=setTimeout(stale,(45-r.age_s)*1000);
@@ -229,6 +374,7 @@ async function readCloud() {
   } catch (error) {
     if (current!==generation || receiving) return;
     clearTimeout(expiry);
+    setSample(null);
     state("云端读取失败");
     notice(error.message==="Board owner only"?"请用绑定开发板的 GitHub 账号登录。":"请检查网络和登录状态。已有读数仅供参考。");
     if (/owner only|refresh token|JWT|登录|permission denied|invalid claim/i.test(error.message)) {
@@ -251,6 +397,7 @@ function startCloud() {
   rows.length=0;
   for (const key of ["up","heap","clock","wifi","low","dns","stamp"]) el(key).textContent="—";
   el("count").textContent="0 个采样点";
+  canvas.closest(".chart").hidden=true;
   el("export").disabled=true;
   el("services").hidden=true;
   draw();
@@ -264,7 +411,7 @@ function startCloud() {
 if (!local) {
   if ("serviceWorker" in navigator) navigator.serviceWorker.register("./sw.js")
     .catch(error=>console.warn("离线缓存不可用",error));
-  el("stamp").textContent="仅在当前浏览器读取文件";
+  el("stamp").textContent="支持登录查看或导入历史数据";
   el("import").hidden=false;
   el("import").onclick=()=>el("file").click();
   el("file").onchange=async event=>{
@@ -311,7 +458,7 @@ if (!local) {
   if (!cloud.session) {
     el("remote").textContent="GitHub 登录";
     el("remote").onclick=login;
-    notice("使用绑定的 GitHub 账号查看实板数据。家庭 Wi-Fi 配网无需登录。");
+    notice("请用绑定开发板的 GitHub 账号登录。配网无需登录。");
   } else {
     el("remote").onclick=()=>{
       if (monitoring) { pauseCloud(); state("已暂停 · 保留最后读数"); }

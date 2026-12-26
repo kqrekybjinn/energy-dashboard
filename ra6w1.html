@@ -2,6 +2,7 @@
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#f3f6fa">
 <title>RA6W1 · 能源管理终端</title>
 <link rel="stylesheet" href="./ra6w1.css">
 <script type="module" src="./ra6w1.js"></script>
@@ -28,15 +29,40 @@
 <h2>EK-RA6W1</h2><p>Arm Cortex-M33 <i></i> FreeRTOS <i></i> MicroClaw</p>
 <div class="actions"><button id="toggle">连接设备</button><button id="refresh">单次读取</button><button id="remote" hidden>云端监测</button><button id="import" hidden>打开采样 CSV</button><input type="file" id="file" accept=".csv,text/csv" hidden><span id="stamp">USB · J-Link RTT</span></div></div>
 </section>
-<p id="services" hidden></p><p id="notice" hidden></p>
+<p id="services" hidden></p><p id="notice" role="status" hidden></p>
+<article class="assistant" aria-labelledby="assistantTitle">
+<div class="row">
+<h3 id="assistantTitle"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10v4m4.5-9v14M12 2v20m4.5-15v10m4.5-7v4"/></svg>问设备</h3>
+<small id="askMode">只读查询</small>
+</div>
+<form id="ask">
+<button type="button" id="mic" title="语音输入" aria-label="语音输入" aria-pressed="false" aria-describedby="voiceHint" hidden>
+<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3"/></svg>
+</button>
+<input id="question" aria-label="查询设备数据" maxlength="96" autocomplete="off" enterkeyhint="send" placeholder="开机多久了？">
+<button type="submit" id="send" disabled>查询</button>
+</form>
+<div class="suggestions" aria-label="填入示例问题">
+<button data-query="开机多久了？">运行时间</button>
+<button data-query="还剩多少内存？">剩余内存</button>
+<button data-query="Wi-Fi 信号怎么样？">Wi-Fi 信号</button>
+<button data-query="子板功耗是多少？">台架功耗</button>
+</div>
+<p id="voiceHint" role="status"></p>
+<div id="reply" hidden>
+<div class="row"><small id="replyAt"></small><button type="button" id="speak" hidden>朗读</button></div>
+<p id="answer" aria-live="polite"></p>
+<a id="seePower" href="#benchPower" hidden>查看功耗曲线 ↓</a>
+</div>
+</article>
 <section class="metrics">
 <article><label>运行时间</label><strong id="up">—</strong><small>时 : 分 : 秒</small></article>
 <article><label>空闲堆内存</label><strong id="heap">—</strong><small id="low">最低值待采集</small></article>
-<article><label>处理器主频</label><strong id="clock">—</strong><small>CPU 时钟</small></article>
+<article><label>处理器主频</label><strong id="clock">—</strong><small id="clockSource">CPU 时钟</small></article>
 <article><label>无线网络</label><strong id="wifi">—</strong><small id="dns">DNS 待采集</small></article>
 </section>
 <div class="split">
-<article class="chart">
+<article class="chart" hidden>
 <div class="row"><h3>堆内存趋势</h3><button id="export" disabled>导出 CSV ↓</button></div>
 <div class="legend"><span>空闲</span><span>启动以来最低</span><small id="count">0 个采样点</small></div>
 <canvas aria-label="最近 60 次堆内存采样，单位 KiB"></canvas>
@@ -46,6 +72,7 @@
 <div class="flow"><b>输入</b><span></span><em>Buck-Boost</em><span></span><b>输出</b></div>
 <div class="readings"><div>输入电压<b>— V</b></div><div>输出电压<b>— V</b></div><div>输入电流<b>— A</b></div><div>输出电流<b>— A</b></div></div>
 <small>只读模式 · 未启用功率控制</small></article></div>
+<article id="benchPower" hidden></article>
 <footer>RA6W1 · 只读监测 <span>最近 60 次读数仅保留在当前页面</span></footer>
 </main>
 <dialog><button id="close" aria-label="关闭">×</button><iframe title="配网步骤" src="./setup.html"></iframe><a href="./setup.html" download="RA6W1-WiFi.html">下载离线配网指引</a></dialog>
