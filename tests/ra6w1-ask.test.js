@@ -14,6 +14,7 @@ assert.match(ask("CPU 频率"),/配置主频 160 MHz/);
 assert.match(ask("请打开电源"),/未执行/);
 assert.match(ask("输入电压呢"),/没有这项/);
 assert.match(ask("子板电流是多少"),/未载入/);
+assert.match(ask("J6 外部测量口"),/历史验证.*3.2712.*没有实时/);
 assert.match(ask("明天天气"),/试试查询/);
 assert.match(answerFromSample("设备状态",null,1),/没有可用/);
 assert.match(answerFromSample("内存",live,4000),/过期/);

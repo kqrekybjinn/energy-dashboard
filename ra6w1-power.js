@@ -1,5 +1,5 @@
 const panel = document.getElementById("benchPower");
-const titles = {waitwifi:"等待热点", normal1:"联网 1", normal2:"联网 2", eco1:"节流 1", eco2:"节流 2"};
+const titles = {waitwifi:"等待热点", normal1:"联网 1", normal2:"联网 2", eco1:"慢报 1", eco2:"慢报 2"};
 
 async function showMeasurements() {
   const res = await fetch("./ra6w1-power.json");
@@ -8,16 +8,19 @@ async function showMeasurements() {
   const [wait, first, eco1, eco2, last] = runs;
   const online = ((first.mw + last.mw) / 2).toFixed(1);
   const eco = ((eco1.mw + eco2.mw) / 2).toFixed(1);
-  panel.dataset.answer = "子板等待热点时平均功耗约 "+wait.mw.toFixed(1)+" 毫瓦，联网时约 "+online+
+  panel.dataset.answer = "校准前，子板等待热点时平均功耗约 "+wait.mw.toFixed(1)+" 毫瓦。校准后，联网时约 "+online+
     " 毫瓦，平均电流 "+((first.ma+last.ma)/2).toFixed(1)+" 毫安。降低上报频率后约 "+eco+" 毫瓦，短时测试未见明显节电。";
   panel.innerHTML = `
     <div class="row"><h3>子板功耗</h3><small class="tag">台架记录 · 2026-12-26</small></div>
-    <p class="pm-note">USB 供电下测量子板 VBAT_A。每次采集 4 秒，未做空板零点校准。</p>
+    <p class="pm-note">USB 供电 · VBAT_A · 每组 4 秒。联网和慢报均已做空板零点校准，等待热点为校准前参考。</p>
     <div class="pm-tabs" role="group" aria-label="选择历史采样"></div>
     <div class="pm-values"></div>
     <div class="row"><small>电流 · mA</small><small><b style="color:#195fca">━ 均值</b>　<b style="color:#8b5b12">┃ 峰值</b>　每格约 40 ms</small></div>
     <svg viewBox="0 0 400 140" role="img" aria-label="历史电流变化"></svg>
-    <p class="pm-note" id="pmCompare"></p>`;
+    <p class="pm-note" id="pmCompare"></p>
+    <details class="pm-note"><summary>如何测量？查看 J6 验证结果</summary>
+    <p>主板独立测量电路以 128 kS/s 采集，逐点计算电压与电流的乘积再取平均。空底板校准后残余均值为 3.41 µA。只测子板电源轨，不包含功率板。</p>
+    <p>J6 外部输入接地两次均约 0.24 mV，接 VDDIO 两次均约 3.2712 V。仅做通道对照，未校验绝对精度。</p></details>`;
   const tabs = panel.querySelector(".pm-tabs");
   const plot = panel.querySelector("svg");
   const values = panel.querySelector(".pm-values");

@@ -1,5 +1,5 @@
 const wifiState = {ipv4_up:"已连接",setup:"配网中",associating:"连接中",waiting_for_hotspot:"等待热点"};
-export const benchQuery = /功耗|子板电流/;
+export const benchQuery = /功耗|子板电流|j6|外部测量口/i;
 
 function duration(ms) {
   const s = Math.floor(ms / 1000);
@@ -11,6 +11,8 @@ export function answerFromSample(question, sample, now) {
   const q = question.replace(/[\s-]/g,"").toLowerCase();
   if (/开启|打开|关闭|关机|调节|设置|重启|复位|启动电源|切换|清除|停机|使能|烧录|下发/.test(q))
     return "这里只能查询设备读数，未执行任何操作。";
+  if (/j6|外部测量口/.test(q))
+    return "历史验证中，J6 接地约 0.24 毫伏，接板内供电约 3.2712 伏。当前没有实时采样。";
   if (benchQuery.test(q))
     return globalThis.document?.getElementById("benchPower")?.dataset.answer || "未载入台架功耗记录。";
   if (/电流|电压|电源|温度|功率|效率|电池|电量|pwm|adc|占空比/.test(q))
