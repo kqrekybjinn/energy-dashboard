@@ -1,4 +1,4 @@
-const CACHE_NAME = "energy-dashboard-v17";
+const CACHE_NAME = "energy-dashboard-v18";
 const CORE_ASSETS = [
   "./",
   "./ra6w1.html", "./ra6w1.css", "./ra6w1.js", "./ra6w1-ask.js", "./setup.html",
@@ -51,7 +51,8 @@ self.addEventListener("fetch", (event) => {
   }
 
   event.respondWith(
-    caches.match(event.request).then((cached) => {
+    // The view query changes the selected tab, not the index document.
+    caches.match(event.request, { ignoreSearch: url.pathname.endsWith("/index.html") }).then((cached) => {
       if (cached) return cached;
       return fetch(event.request).then((response) => {
         const copy = response.clone();
