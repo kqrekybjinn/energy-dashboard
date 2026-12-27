@@ -1,3 +1,4 @@
+import { decodeSupply } from "./ra6w1-frame.js";
 import { cloud } from "./cloud.js";
 import { updateSupply } from "./ra6w1-supply.js";
 import { answerFromSample, benchQuery } from "./ra6w1-ask.js";
@@ -308,15 +309,22 @@ async function openStream() {
       if (error || grants[0]?.qos!==0) console.warn("实时订阅未获确认");
     }));
     client.on("error",()=>console.warn("MQTT 连接失败，使用 Supabase 快照"));
+    client.on("close",()=>{
+      if (current===generation && client===stream) {
+        clearTimeout(supplyTimeout);
+        updateSupply(null,false);
+      }
+    });
     client.on("message",(topic,bytes,packet)=>{
       if (current!==generation || topic!=="ra6w1/live" || packet.retain) return;
       const v=new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength);
       if (bytes.length===20 && bytes[0]===2 && receiving) {
-        const s={rev:v.getUint32(4),ack:v.getUint32(8),mv:v.getUint16(12),ma:v.getUint16(14),
-          ovp_mv:v.getUint16(16),ocp_ma:v.getUint16(18),mode:bytes[1]&1?"CC":"CV",
-          enabled:Boolean(bytes[1]&2),source:["boot","page","feishu"][bytes[2]]};
-        if (!s.rev || !s.source || bytes[1]>3 || s.mv>24000 || s.ma>3000 ||
-            s.ovp_mv>26000 || s.ocp_ma>3500 || s.ovp_mv<s.mv || s.ocp_ma<s.ma) return;
+        const s=decodeSupply(bytes);
+        if (!s) {
+          clearTimeout(supplyTimeout);
+          updateSupply(null,false);
+          return;
+        }
         clearTimeout(supplyTimeout);
         updateSupply(s,true);
         supplyTimeout=setTimeout(()=>updateSupply(null,false),5000);

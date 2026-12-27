@@ -32,87 +32,55 @@
         </div>
         <div class="dials">
           <div class="volts">
-            <div class="measure" id="readVLabel">设定电压</div>
+            <div class="measure" id="readVLabel">电压预设</div>
             <div><output id="readV" aria-labelledby="readVLabel">—</output> V</div>
-            <div class="scale" aria-hidden="true"><i id="voltageBar"></i></div>
-            <small>过压 <b id="readOVP">— V</b></small>
           </div>
           <div class="amps">
-            <div class="measure" id="readALabel">限流</div>
-            <div><output id="readA" aria-labelledby="readALabel">—</output> A</div>
-            <div class="scale" aria-hidden="true"><i id="currentBar"></i></div>
-            <small>过流 <b id="readOCP">— A</b></small>
+            <div class="measure" id="readALabel">输出实测</div>
+            <div><output id="readA" aria-labelledby="readALabel">—</output> <span id="unitA">V</span></div>
           </div>
         </div>
         <div class="supply-meter">
-          <span>输出实测</span><b>— V</b><b>— A</b><b>— W</b>
+          <span id="meterLabel">测量方式</span><b id="meterValue">等待设备</b>
         </div>
-        <div class="output-line">
-          <div>
-            <b id="outState">模拟输出未同步</b>
-            <small><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3M12 14v3"/></svg>实物输出锁定</small>
-          </div>
-          <button id="outToggle" disabled>
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2v10M7 5a9 9 0 1 0 10 0"/></svg>
-            <span>输出开关</span>
-          </button>
+        <div class="output-line" role="status">
+          <div><b id="outState">输出状态未知</b><small id="outReason">等待板端回传</small></div>
         </div>
       </div>
+      <section id="usbReadings" hidden>
+        <h2>采样详情</h2>
+        <dl>
+          <div><dt>控制方式</dt><dd id="cvMode">—</dd></div>
+          <div><dt>电压采样</dt><dd id="voltageFeedback">—</dd></div>
+          <div><dt>驱动引脚</dt><dd id="padState">—</dd></div>
+        </dl>
+        <small>万用表接 OUT＋、OUT−，对照输出电压。</small>
+      </section>
       <form id="supplyForm" novalidate>
-        <div class="row supply-mode">
-          <h2>输出设置</h2>
-          <div class="mode-choices" role="group" aria-label="目标模式">
-            <label><input type="radio" name="mode" value="CV" checked><span>CV 恒压</span></label>
-            <label><input type="radio" name="mode" value="CC"><span>CC 恒流</span></label>
-          </div>
-        </div>
+        <div class="row supply-mode"><h2>恒压预设</h2><span>1.00 – 3.00 V</span></div>
         <div class="supply-presets" role="group" aria-label="快捷电压">
-          <span>电压</span>
+          <button type="button" data-pre="1000">1 V</button>
+          <button type="button" data-pre="1500">1.5 V</button>
+          <button type="button" data-pre="1800">1.8 V</button>
+          <button type="button" data-pre="2000">2 V</button>
+          <button type="button" data-pre="2500">2.5 V</button>
           <button type="button" data-pre="3000">3 V</button>
-          <button type="button" data-pre="3300">3.3 V</button>
-          <button type="button" data-pre="5000">5 V</button>
-          <button type="button" data-pre="9000">9 V</button>
-          <button type="button" data-pre="12000">12 V</button>
-          <button type="button" data-pre="14000">14 V</button>
         </div>
         <div class="tuning">
           <div>
             <label for="mv"><span id="vLabel">电压</span> <small>V</small></label>
             <div class="stepper">
               <button type="button" aria-label="调低电压" data-dir="-1">−</button>
-              <input id="mv" type="number" inputmode="decimal" placeholder="—" min="0" max="24" step="0.01" required>
+              <input id="mv" type="number" inputmode="decimal" placeholder="—" min="1" max="3" step="0.01" required>
               <button type="button" aria-label="调高电压" data-dir="1">+</button>
             </div>
           </div>
-          <div>
-            <label for="ma"><span id="iLabel">限流</span> <small>A</small></label>
-            <div class="stepper">
-              <button type="button" aria-label="调低电流" data-dir="-1">−</button>
-              <input id="ma" type="number" inputmode="decimal" placeholder="—" min="0" max="3" step="0.01" required>
-              <button type="button" aria-label="调高电流" data-dir="1">+</button>
-            </div>
-          </div>
-          <div>
-            <label for="ovp_mv">过压保护 <small>V</small></label>
-            <div class="stepper">
-              <button type="button" aria-label="调低过压保护" data-dir="-1">−</button>
-              <input id="ovp_mv" type="number" inputmode="decimal" placeholder="—" min="0.1" max="26" step="0.01" required>
-              <button type="button" aria-label="调高过压保护" data-dir="1">+</button>
-            </div>
-          </div>
-          <div>
-            <label for="ocp_ma">过流保护 <small>A</small></label>
-            <div class="stepper">
-              <button type="button" aria-label="调低过流保护" data-dir="-1">−</button>
-              <input id="ocp_ma" type="number" inputmode="decimal" placeholder="—" min="0.01" max="3.5" step="0.01" required>
-              <button type="button" aria-label="调高过流保护" data-dir="1">+</button>
-            </div>
-          </div>
         </div>
+        <p class="preset-note">保存到开发板，不启动输出。实物启动需在本机确认。</p>
         <p id="draftHint" role="status"></p>
         <div class="control-actions">
           <button type="button" id="useLatest" disabled>恢复板端值</button>
-          <button type="submit" id="applySupply" disabled>应用设置</button>
+          <button type="submit" id="applySupply" disabled>保存预设</button>
         </div>
       </form>
       <div class="supply-event">
@@ -167,8 +135,8 @@
         </div>
         <details class="board-voice">
           <summary>板载语音调节</summary>
-          <p>对开发板说“小瑞小瑞”，看到“请说问题”再说“电压调到三伏，限流五百毫安”。</p>
-          <p>仅调整模拟输出。飞书接收回执，页面来源显示“飞书”。</p>
+          <p>对开发板说“小瑞小瑞”，看到“请说问题”再说“电压调到三伏”。</p>
+          <p>预设变更会同步到飞书。语音和私聊共用飞书来源。</p>
         </details>
       </article>
       <article id="benchPower" hidden></article>
@@ -184,12 +152,6 @@
     <button id="close" aria-label="关闭">×</button>
     <iframe title="配网步骤" src="./setup.html"></iframe>
     <a href="./setup.html" download="RA6W1-WiFi.html">下载离线配网指引</a>
-  </dialog>
-  <dialog id="supplyConfirm" aria-labelledby="confirmTitle">
-    <h2 id="confirmTitle">开启模拟输出？</h2>
-    <p id="confirmSet"></p>
-    <p>实物输出仍锁定。</p>
-    <div class="control-actions"><button id="outCancel" autofocus>取消</button><button id="outAccept">确认开启</button></div>
   </dialog>
 </body>
 </html>

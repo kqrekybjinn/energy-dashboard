@@ -1,0 +1,24 @@
+import assert from "node:assert/strict";
+import { decodeSupply } from "../ra6w1-frame.js";
+
+const bytes = new Uint8Array(28).subarray(4,24);
+const v = new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength);
+bytes[0]=2;
+bytes[2]=2;
+v.setUint32(4,12);
+v.setUint16(12,3000);
+v.setUint16(14,500);
+v.setUint16(16,24000);
+v.setUint16(18,3000);
+assert.equal(decodeSupply(bytes),null);
+bytes[3]=0x81;
+const idle = decodeSupply(bytes);
+assert.deepEqual([idle.enabled,idle.result,idle.source,idle.mv],[false,1,"feishu",3000]);
+bytes[3]=0x86;
+assert.equal(decodeSupply(bytes),null);
+bytes[1]=2;
+assert.equal(decodeSupply(bytes).enabled,true);
+bytes[3]=0x87;
+assert.equal(decodeSupply(bytes),null);
+assert.equal(decodeSupply(bytes.slice(0,18)),null);
+console.log("RA6W1 live CV frames passed");

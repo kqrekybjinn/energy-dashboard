@@ -20,4 +20,7 @@ assert.match(answerFromSample("设备状态",null,1),/没有可用/);
 assert.match(answerFromSample("内存",live,4000),/过期/);
 assert.match(answerFromSample("设备在线吗",{...live,source:"云端快照"},100),/无法确认/);
 assert.match(answerFromSample("飞书和信号",{...live,row:{...row,rssi:0,feishu:undefined}},1),/强度未上报.*飞书状态未上报/);
+const usb = { ...live, source:"USB 采集", row:{...row,supply:{vin_mv:11996,vout_mv:-6}} };
+assert.match(answerFromSample("现在的电压",usb,3999),/11.996.*-0.006/);
+assert.match(answerFromSample("现在的电压",usb,4000),/过期|没有这项/);
 console.log("RA6W1 read-only question tests passed");

@@ -25,14 +25,14 @@ button{
   color:var(--ink);background:#fff;font-size:14px;line-height:1.35;font-weight:600;
 }
 button:disabled{cursor:default;background:#eef2f5;border-color:#e1e6ea;color:#718293}
-button:focus-visible,summary:focus-visible,a:focus-visible,.mode-choices input:focus-visible+span{
+button:focus-visible,summary:focus-visible,a:focus-visible{
   outline:2px solid #4597ee;outline-offset:2px;
 }
 button svg,.output-line svg{
   width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;
   stroke-linecap:round;stroke-linejoin:round;
 }
-.row,.source-bar,.output-line,.output-line small,.actions,.supply-presets,.supply-event,.control-actions,.mode-choices,.stepper,.tuning label,.legend,#ask{
+.row,.source-bar,.output-line,.output-line small,.actions,.supply-presets,.supply-event,.control-actions,.stepper,.tuning label,.legend,#ask{
   display:flex;align-items:center;gap:10px;
 }
 .row,.source-bar,.output-line,.tuning label,.supply-event{justify-content:space-between}
@@ -59,31 +59,27 @@ button svg,.output-line svg{
 .dials output{font-size:clamp(50px,5.1vw,76px);letter-spacing:-.03em}
 .volts{color:#62efd8}
 .amps{color:#84d8ff}
-.scale{height:3px;margin:6px 0 10px;background:#354d61}
-.scale i{display:block;background:currentColor;height:100%}
 .dials b{color:#f0f8ff;font:500 16px/1 var(--digits);margin-left:7px}
-.supply-meter{display:grid;grid-template-columns:1fr repeat(3,auto);align-items:center;gap:10%;color:#c0cfdc;
+.supply-meter{display:grid;grid-template-columns:1fr auto;align-items:center;gap:10px;color:#c0cfdc;
   border-block:1px solid #34495c;padding:15px 0;font-size:14px;white-space:nowrap}
 .supply-meter b{color:#eff5fa;font:500 17px var(--digits)}
 .output-line{margin-top:22px}
+.preset-note,.supply-mode span,#usbReadings small{font-size:13px;color:var(--muted)}
+.preset-note{margin:18px 0 0}
+#usbReadings{padding:24px var(--gap)}
+#usbReadings dl{margin:18px 0}
+#usbReadings dl div{display:flex;justify-content:space-between;padding:10px 0;border-bottom:1px solid var(--rule)}
+#usbReadings dd{margin:0;font:500 18px var(--digits)}
+#supplyForm[hidden],#usbReadings[hidden]{display:none}
+#meterValue{white-space:normal;text-align:right}
+.usb .dials output{font-size:clamp(32px,4vw,54px)}
+@media(max-width:720px){.usb .dials output{font-size:clamp(23px,7.4vw,42px)}.usb .dials{gap:5%}}
 .output-line b{font-size:17px;font-weight:600}
 .output-line small{gap:6px;color:#ffcb77;margin-top:3px}
-.output-line small svg{width:15px;height:15px}
-#outToggle{min-height:52px;min-width:132px;color:var(--ink);background:#72ead7;border-color:transparent;font-size:16px}
-#outToggle.is-on{background:#ffd082}
-#outToggle:disabled{background:#263e53;color:#beccda}
-.mode-choices{gap:0}
-.mode-choices label{cursor:pointer;position:relative;font-size:14px;font-weight:600}
-.mode-choices input{position:absolute;opacity:0}
-.mode-choices span{display:flex;align-items:center;min-height:40px;padding:7px 16px;border:1px solid #ced8e2;color:#536778}
-.mode-choices label:first-child span{border-radius:6px 0 0 6px}
-.mode-choices label:last-child span{border-radius:0 6px 6px 0;margin-left:-1px}
-.mode-choices input:checked+span{background:var(--blue);border-color:var(--blue);color:#fff}
-.mode-choices input:disabled+span{opacity:.6;cursor:default}
 .supply-presets{margin:18px 0 21px;color:var(--muted);gap:8px;font-size:13px}
 .supply-presets button{flex:1;min-width:0;min-height:38px;padding:6px 0;font-family:var(--digits);font-size:15px;font-weight:500;white-space:nowrap}
 .supply-presets button[aria-pressed=true]{color:var(--blue);background:#edf5ff;border-color:#6498df}
-.tuning{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px 21px}
+.tuning{display:block}
 .tuning label{margin-bottom:5px;font-size:14px;line-height:1.45}
 .tuning small{font:500 14px var(--digits)}
 .stepper{gap:0;border-bottom:1px solid #c3ced9}
@@ -99,8 +95,8 @@ button svg,.output-line svg{
 #draftHint.warning,#notice{color:#914812}
 #notice:not([hidden]){margin-top:10px}
 .control-actions button{min-height:46px}
-#applySupply,#outAccept{flex:1}
-#applySupply:enabled,#outAccept,#send:enabled{color:#fff;background:var(--blue);border-color:var(--blue)}
+#applySupply{flex:1}
+#applySupply:enabled,#send:enabled{color:#fff;background:var(--blue);border-color:var(--blue)}
 .supply-event{grid-column:1/-1;color:var(--muted);padding:11px var(--gap);border-top:1px solid var(--rule);font-size:13px}
 .supply-event:has(#supplyEvent:empty):has(#stamp:empty){display:none}
 #stamp{margin-left:auto;text-align:right;font-size:12px}
@@ -162,16 +158,13 @@ dialog::backdrop{background:#06172880}
 #close{position:absolute;top:3px;right:3px;width:42px;border:none;font-size:24px;font-weight:400;background:transparent}
 iframe{border:0;width:100%;height:min(500px,100dvh - 96px);display:block}
 dialog a{display:block;padding:12px 0 17px;font-size:14px}
-#supplyConfirm{padding:24px}
-#supplyConfirm p{margin:12px 0 20px;color:var(--muted)}
-#supplyConfirm #confirmSet{font:500 21px var(--digits);color:var(--ink);border-block:1px solid var(--rule);padding:17px 0}
 @media(hover:hover){
   button:enabled:hover{border-color:var(--blue);color:var(--blue)}
   .stepper button:enabled:hover,.suggestions button:hover{background:#e5f1ff}
-  #outToggle:enabled:hover,.actions button:hover{outline:2px solid #b0d1ef;outline-offset:2px}
+  .actions button:hover{outline:2px solid #b0d1ef;outline-offset:2px}
   .actions button:enabled:hover{color:#fff;border-color:#fff}
   #remote.login:enabled:hover{color:var(--blue)}
-  #applySupply:enabled:hover,#outAccept:hover,#send:enabled:hover{background:#104da9}
+  #applySupply:enabled:hover,#send:enabled:hover{background:#104da9}
   summary:hover,main a:hover,dialog a:hover{text-decoration:underline}
 }
 @media(max-width:1110px){
@@ -183,7 +176,7 @@ dialog a{display:block;padding:12px 0 17px;font-size:14px}
   .dials output{font-size:clamp(44px,5.4vw,60px)}
   .stepper input{font-size:21px}
   .stepper button{width:37px}
-  .tuning{column-gap:14px}
+
   .pm-values{grid-template-columns:1fr 1fr}
   .pm-values div:first-child b,.pm-values b{font-size:19px;line-height:1.55}
 }
@@ -216,19 +209,19 @@ dialog a{display:block;padding:12px 0 17px;font-size:14px}
   .dials output{font-size:clamp(34px,10.6vw,54px)}
   .dials .measure,.supply-meter,.dials small,.output-line small{font-size:12px}
   .dials b,.supply-meter b{font-size:14px}
-  .scale{margin:4px 0 6px}
+
   .supply-meter{padding:10px 0;gap:5%}
   .output-line{margin-top:13px}
   .output-line b{font-size:15px}
-  #outToggle{min-width:110px;min-height:46px;font-size:14px;padding:7px 11px}
+
   .supply-presets{margin:10px 0 12px}
   .supply-presets button{min-height:39px;font-size:14px}
   .supply-presets>span{display:none}
-  .tuning{gap:9px 16px}
+
   .tuning label{margin-bottom:0;font-size:13px}
   .stepper input{font-size:20px}
   .stepper button{width:clamp(33px,10.5vw,44px)}
-  .mode-choices span{min-height:38px;padding:6px 12px;font-size:13px}
+
   .control-actions button{min-height:44px}
   #draftHint{margin:10px 0;font-size:12px}
   #draftHint:empty{margin:9px 0}
@@ -256,12 +249,11 @@ dialog a{display:block;padding:12px 0 17px;font-size:14px}
   h1{font-size:19px}h2{font-size:16px}
   #setup{font-size:13px;padding:8px}
   .dials{gap:6%}.dials>div{font-size:16px}
-  .mode-choices span{padding:5px 10px}
+
   .supply-presets,.pm-tabs,.suggestions{gap:3px}
   .supply-presets button{font-size:13px}
   .stepper input{font-size:16px}
   .stepper button{width:31px}
-  .tuning{column-gap:11px}
   .control-actions button{padding:8px 10px}
   .pm-tabs button{font-size:11px}
   #draftHint,#voiceHint{font-size:12px}
