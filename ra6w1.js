@@ -107,7 +107,7 @@ el("ask").onsubmit = event => {
   const text = answerFromSample(question.value,sample,now);
   benchReply = benchQuery.test(question.value.replace(/\s/g,""));
   el("seePower").hidden = !benchReply || !el("benchPower").dataset.answer;
-  el("replyAt").textContent = benchReply ? "台架记录 · 历史数据" : sample && now<sample.until
+  el("replyAt").textContent = benchReply ? "子板功耗 · 历史数据" : sample && now<sample.until
     ? sample.source+" · "+time(sample.row.at) : "设备查询";
   el("answer").textContent = text;
   el("reply").hidden = false;

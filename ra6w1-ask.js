@@ -14,7 +14,7 @@ export function answerFromSample(question, sample, now) {
   if (/j6|外部测量口/.test(q))
     return "历史验证中，J6 接地约 0.24 毫伏，接板内供电约 3.2712 伏。当前没有实时采样。";
   if (benchQuery.test(q))
-    return globalThis.document?.getElementById("benchPower")?.dataset.answer || "未载入台架功耗记录。";
+    return globalThis.document?.getElementById("benchPower")?.dataset.answer || "未载入子板功耗记录。";
   if (/电流|电压|电源|温度|功率|效率|电池|电量|pwm|adc|占空比/.test(q))
     return "当前遥测没有这项读数。可以查询运行时间、内存或网络状态。";
   if (!sample) return "当前没有可用的设备读数，请先连接设备或恢复监测。";

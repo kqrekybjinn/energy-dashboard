@@ -16,7 +16,7 @@
 <main>
 <div class="row heading"><div><div class="over">EK-RA6W1　/　DC SUPPLY</div><h1>直流电源</h1></div>
 <button class="primary" id="setup"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 8q10-9 20 0M5 12q7-6 14 0M9 16q3-3 6 0M12 20h.1"/></svg>Wi-Fi 配网</button></div>
-<section class="instrument" aria-label="直流电源台架">
+<section class="instrument" aria-label="直流电源设置">
 <div class="display">
 <div class="source-bar">
 <div id="state" role="status">等待连接</div>
@@ -29,8 +29,8 @@
 </div>
 <div class="supply-meter"><span>输出实测</span><b>— V</b><b>— A</b><b>— W</b></div>
 <div class="output-line">
-<div><b id="outState">台架状态未知</b><small><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3M12 14v3"/></svg>功率板未接 · 硬件输出锁定</small></div>
-<button id="outToggle" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2v10M7 5a9 9 0 1 0 10 0"/></svg><span>台架开关</span></button>
+<div><b id="outState">输出状态未知</b><small><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3M12 14v3"/></svg>模拟模式 · 实物输出锁定</small></div>
+<button id="outToggle" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2v10M7 5a9 9 0 1 0 10 0"/></svg><span>输出开关</span></button>
 </div>
 </div>
 <form id="supplyForm" novalidate>
@@ -74,7 +74,7 @@
 <button data-query="开机多久了？">运行时间</button>
 <button data-query="还剩多少内存？">剩余内存</button>
 <button data-query="Wi-Fi 信号怎么样？">Wi-Fi 信号</button>
-<button data-query="子板功耗是多少？">台架功耗</button>
+<button data-query="子板功耗是多少？">子板功耗</button>
 </div>
 <p id="voiceHint" role="status"></p>
 <div id="reply" hidden>
@@ -82,6 +82,11 @@
 <p id="answer" aria-live="polite"></p>
 <a id="seePower" href="#benchPower" hidden>查看功耗曲线 ↓</a>
 </div>
+<details class="board-voice">
+<summary>用开发板麦克风调整电源设置</summary>
+<p>对着开发板说“小瑞小瑞”，等屏幕显示“请说问题”，再说“电压调到三伏，限流五百毫安，关闭输出”。</p>
+<p>开发板会把结果发到飞书，网页来源显示“飞书”。这里只修改模拟设置。手机麦克风仅用于查询。</p>
+</details>
 </article>
 <section class="metrics">
 <article><label>运行时间</label><strong id="up">—</strong><small>时 : 分 : 秒</small></article>
@@ -99,15 +104,15 @@
 <div class="row"><h3>电源监测</h3><small class="tag">采样未接入</small></div>
 <div class="flow"><b>输入</b><span></span><em>Buck-Boost</em><span></span><b>输出</b></div>
 <div class="readings"><div>输入电压<b>— V</b></div><div>输出电压<b>— V</b></div><div>输入电流<b>— A</b></div><div>输出电流<b>— A</b></div></div>
-<small>当前仅验证设定与台架开关，功率级保持断开。</small></article></div>
+<small>当前仅同步模拟输出设置，尚无功率级实测值。</small></article></div>
 <article id="benchPower" hidden></article>
 <footer>EK-RA6W1 · Buck-Boost <span>最近 60 次读数仅保留在当前页面</span></footer>
 </main>
 <dialog><button id="close" aria-label="关闭">×</button><iframe title="配网步骤" src="./setup.html"></iframe><a href="./setup.html" download="RA6W1-WiFi.html">下载离线配网指引</a></dialog>
 <dialog id="supplyConfirm" aria-labelledby="confirmTitle">
-<h3 id="confirmTitle">开启台架输出？</h3>
+<h3 id="confirmTitle">开启模拟输出？</h3>
 <p id="confirmSet"></p>
-<p>仅切换板端台架状态。硬件输出保持锁定。</p>
+<p>只改变板端模拟输出状态。实物输出保持锁定。</p>
 <div class="control-actions"><button id="outCancel" autofocus>取消</button><button id="outAccept">确认开启</button></div>
 </dialog>
 </body></html>

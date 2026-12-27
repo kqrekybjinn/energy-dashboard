@@ -56,7 +56,7 @@ function renderControls() {
   el("outToggle").disabled = disabled || (!board?.enabled && edited);
   el("outToggle").classList.toggle("is-on", connected && board.enabled);
   el("outToggle").querySelector("span").textContent =
-    !connected ? "台架开关" : board.enabled ? "关闭台架" : "开启台架";
+    !connected ? "输出开关" : board.enabled ? "关闭输出" : "开启输出";
   const hint = el("draftHint");
   hint.classList.toggle("warning", !!(error || conflict || feedback));
   if (pending) hint.textContent = pending.ack ? "等待板端回传，最长 35 秒。" : "正在发送请求…";
@@ -64,7 +64,7 @@ function renderControls() {
   else if (conflict) hint.textContent = "板端设置已变更。请恢复板端值后重新调整。";
   else if (error) hint.textContent = error;
   else if (!connected) hint.textContent = "本地预览 · 登录并收到实时数据后可操作。";
-  else if (edited) hint.textContent = "草稿未应用。应用设置将保留台架开关状态。";
+  else if (edited) hint.textContent = "草稿未应用。应用设置将保留输出开关状态。";
   else hint.textContent = "电压范围 0–24 V　电流范围 0–3 A";
 }
 
@@ -178,10 +178,10 @@ export function updateSupply(sample, canControl) {
   el("readOVP").textContent = board ? fixed(board.ovp_mv) + " V" : "— V";
   el("readOCP").textContent = board ? fixed(board.ocp_ma) + " A" : "— A";
   el("confirmedMode").textContent = board?.mode || "—";
-  el("outState").textContent = !board ? "台架状态未知" :
-    (connected ? "台架输出" : "上次台架状态") + (board.enabled ? " · 开启" : " · 关闭");
+  el("outState").textContent = !board ? "输出状态未知" :
+    (connected ? "模拟输出" : "上次模拟输出") + (board.enabled ? " · 开启" : " · 关闭");
   el("supplyEvent").textContent = !board ? "等待板端同步" :
-    sources[board.source] + " · " + (board.enabled ? "台架开启" : "台架关闭") + " · " +
+    sources[board.source] + " · " + (board.enabled ? "模拟输出开启" : "模拟输出关闭") + " · " +
     board.mode + " " + fixed(board.mv) + " V / " + fixed(board.ma) + " A";
   renderControls();
 }

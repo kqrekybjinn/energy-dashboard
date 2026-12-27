@@ -3,7 +3,7 @@ const titles = {waitwifi:"等待联网", normal1:"联网 1", normal2:"联网 2",
 
 async function showMeasurements() {
   const res = await fetch("./ra6w1-power.json");
-  if (!res.ok) throw new Error("台架记录读取失败 " + res.status);
+  if (!res.ok) throw new Error("功耗记录读取失败 " + res.status);
   const runs = await res.json();
   const [wait, first, eco1, eco2, last] = runs;
   const online = ((first.mw + last.mw) / 2).toFixed(1);
@@ -11,7 +11,7 @@ async function showMeasurements() {
   panel.dataset.answer = "校准前，子板等待联网时平均功耗约 "+wait.mw.toFixed(1)+" 毫瓦。校准后，联网时约 "+online+
     " 毫瓦，平均电流 "+((first.ma+last.ma)/2).toFixed(1)+" 毫安。降低上报频率后约 "+eco+" 毫瓦，短时测试未见明显节电。";
   panel.innerHTML = `
-    <div class="row"><h3>子板功耗</h3><small class="tag">台架记录 · 2026-12-26</small></div>
+    <div class="row"><h3>子板功耗</h3><small class="tag">历史实测 · 2026-12-26</small></div>
     <p class="pm-note">USB 供电 · VBAT_A · 每组 4 秒。联网和慢报均已做空板零点校准，等待联网为校准前参考。</p>
     <div class="pm-tabs" role="group" aria-label="选择历史采样"></div>
     <div class="pm-values"></div>
@@ -61,5 +61,5 @@ async function showMeasurements() {
 showMeasurements().catch(error => {
   console.error(error);
   panel.hidden = false;
-  panel.textContent = "未能加载历史台架记录。刷新页面可重试。";
+  panel.textContent = "未能加载历史功耗记录。刷新页面可重试。";
 });
