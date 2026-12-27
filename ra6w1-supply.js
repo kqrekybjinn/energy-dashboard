@@ -25,6 +25,7 @@ function problem() {
   for (const [i, key] of fields.entries()) {
     const field = el(key);
     if (!field.validity.valid) {
+      if (field.validity.valueMissing) return "请输入"+labels[i]+"。";
       const unit = i % 2 === 0 ? "V" : "A";
       return labels[i] + "范围 " + field.min + "–" + field.max + " " + unit + "，步进 0.01 " + unit;
     }
@@ -45,11 +46,14 @@ function copyBoard() {
 
 function renderControls() {
   const conflict = edited && board && baseRev !== board.rev;
-  const error = problem();
+  const error = edited ? problem() : "";
   const disabled = !connected || !!pending;
   const cv = form.elements.mode.value === "CV";
-  el("vLabel").textContent = cv ? "设定电压" : "限压";
-  el("iLabel").textContent = cv ? "限流" : "设定电流";
+  el("vLabel").textContent = cv ? "电压" : "限压";
+  el("iLabel").textContent = cv ? "限流" : "电流";
+  for (const button of form.querySelectorAll("[data-pre]")) {
+    button.setAttribute("aria-pressed", el("mv").valueAsNumber * 1000 === Number(button.dataset.pre));
+  }
   el("useLatest").disabled = !board || !!pending || !edited;
   el("applySupply").disabled = disabled || !edited || conflict || !!error;
   el("applySupply").textContent = pending ? "等待板端确认…" : "应用设置";
@@ -62,10 +66,10 @@ function renderControls() {
   if (pending) hint.textContent = pending.ack ? "等待板端回传，最长 35 秒。" : "正在发送请求…";
   else if (feedback) hint.textContent = feedback;
   else if (conflict) hint.textContent = "板端设置已变更。请恢复板端值后重新调整。";
-  else if (error) hint.textContent = error;
-  else if (!connected) hint.textContent = "本地预览 · 登录并收到实时数据后可操作。";
-  else if (edited) hint.textContent = "草稿未应用。应用设置将保留输出开关状态。";
-  else hint.textContent = "电压范围 0–24 V　电流范围 0–3 A";
+  else if (error) hint.textContent = (board ? "" : "草稿 · ") + error;
+  else if (!connected && edited) hint.textContent = "草稿 · 收到实时数据后可应用。";
+  else if (edited) hint.textContent = board.enabled ? "应用后模拟输出保持开启。" : "草稿未应用";
+  else hint.textContent = "";
 }
 
 function edit() {
@@ -84,20 +88,16 @@ el("useLatest").onclick = () => {
 for (const button of form.querySelectorAll("[data-dir]")) {
   button.onclick = () => {
     const input = button.parentElement.querySelector("input");
-    if (button.dataset.dir === "1") input.stepUp();
-    else input.stepDown();
+    const steps = input.id === "mv" ? 10 : 1;
+    if (button.dataset.dir === "1") input.stepUp(steps);
+    else input.stepDown(steps);
     if (input.value !== "") input.value = input.valueAsNumber.toFixed(2);
     edit();
   };
 }
 for (const button of form.querySelectorAll("[data-pre]")) {
   button.onclick = () => {
-    const mv = Number(button.dataset.pre);
-    form.elements.mode.value = "CV";
-    el("mv").value = fixed(mv);
-    el("ma").value = "1.00";
-    el("ovp_mv").value = fixed(mv + 1000);
-    el("ocp_ma").value = "1.20";
+    el("mv").value = fixed(Number(button.dataset.pre));
     edit();
   };
 }
@@ -171,16 +171,22 @@ export function updateSupply(sample, canControl) {
     if (pending.keepDraft) baseRev = board.rev;
     else copyBoard();
     finish("");
-  } else if (board && changed && !edited) copyBoard();
+  } else if (changed && !edited) {
+    if (board) copyBoard();
+    else form.reset();
+  }
 
-  el("readV").textContent = board ? fixed(board.mv) : "––.––";
-  el("readA").textContent = board ? fixed(board.ma) : "–.––";
+  el("readVLabel").textContent = board?.mode === "CC" ? "限压" : "设定电压";
+  el("readALabel").textContent = board?.mode === "CC" ? "设定电流" : "限流";
+  el("readV").textContent = board ? fixed(board.mv) : "—";
+  el("readA").textContent = board ? fixed(board.ma) : "—";
+  el("voltageBar").style.width = board ? board.mv / board.ovp_mv * 100 + "%" : "0";
+  el("currentBar").style.width = board ? board.ma / board.ocp_ma * 100 + "%" : "0";
   el("readOVP").textContent = board ? fixed(board.ovp_mv) + " V" : "— V";
   el("readOCP").textContent = board ? fixed(board.ocp_ma) + " A" : "— A";
-  el("confirmedMode").textContent = board?.mode || "—";
-  el("outState").textContent = !board ? "输出状态未知" :
+  el("outState").textContent = !board ? "模拟输出未同步" :
     (connected ? "模拟输出" : "上次模拟输出") + (board.enabled ? " · 开启" : " · 关闭");
-  el("supplyEvent").textContent = !board ? "等待板端同步" :
+  el("supplyEvent").textContent = !board ? "" :
     sources[board.source] + " · " + (board.enabled ? "模拟输出开启" : "模拟输出关闭") + " · " +
     board.mode + " " + fixed(board.mv) + " V / " + fixed(board.ma) + " A";
   renderControls();

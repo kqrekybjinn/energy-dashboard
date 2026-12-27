@@ -7,7 +7,8 @@ const el = id => document.getElementById(id);
 const local = location.origin === "http://127.0.0.1:8766";
 const rows = [];
 const canvas = document.querySelector("canvas");
-const dialog = document.querySelector("dialog");
+const dialog = el("setupDialog");
+const telemetry = document.querySelector(".telemetry");
 const time = at => new Date(at).toTimeString().slice(0,8);
 let running = false, timer;
 let sample, benchReply=false;
@@ -15,8 +16,7 @@ const question = el("question");
 const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
 const canListen = window.isSecureContext && Boolean(Recognition);
 const canSpeak = "speechSynthesis" in window && "SpeechSynthesisUtterance" in window;
-const hint = (canListen ? "语音可能由浏览器在线识别。确认文字后点查询。"
-  : "当前浏览器无法语音输入，可打字或使用键盘听写。") + (canSpeak ? "" : "当前浏览器无法朗读。");
+const hint = canListen ? "语音可能由浏览器在线识别。" : "此浏览器可用键盘输入。";
 el("voiceHint").textContent = hint;
 el("mic").hidden = !canListen;
 el("speak").hidden = !canSpeak;
@@ -132,18 +132,17 @@ el("speak").onclick = () => {
 
 function setSample(row,source,ttl) {
   if (!row) updateSupply(null,false);
-  else if (source==="云端快照") updateSupply(row.supply ?? null,false);
+  else if (source==="云端快照" || source==="USB 采集") updateSupply(row.supply ?? null,false);
   if (!row && sample && !benchReply) {
     stopPlayback();
     el("reply").hidden = true;
   }
   sample = row ? {row,source,until:Date.now()+ttl} : null;
-  el("askMode").textContent = row ? "只读 · "+source : "只读 · 暂无新数据";
+  el("askMode").textContent = row ? "仅查询 · "+source : "仅查询";
 }
 
 el("setup").onclick = () => dialog.showModal();
 el("close").onclick = () => dialog.close();
-el("user").href = "./index.html?view=settings";
 if (local && cloud.session) {
   cloud.getUser().then(user => {
     el("user").textContent = (user.user_metadata?.user_name || "已登录") + " · 设置";
@@ -165,6 +164,7 @@ function notice(text) {
 
 function draw() {
   const w = canvas.clientWidth, h = canvas.clientHeight;
+  if (!w || !h) return;
   canvas.width = w * devicePixelRatio;
   canvas.height = h * devicePixelRatio;
   const c = canvas.getContext("2d");
@@ -210,6 +210,7 @@ function draw() {
 new ResizeObserver(draw).observe(canvas);
 
 function render(r) {
+  telemetry.hidden=false;
   canvas.closest(".chart").hidden=false;
   if (rows.length && r.uptime_ms<rows.at(-1).uptime_ms) rows.length=0;
   rows.push(r);
@@ -219,16 +220,17 @@ function render(r) {
   el("heap").innerHTML=(r.heap_free_bytes/1024).toFixed(1)+" <span>KiB</span>";
   el("low").textContent="最低 "+(r.heap_min_ever_bytes/1024).toFixed(1)+" KiB";
   el("clock").innerHTML=(r.clock_hz/1e6)+" <span>MHz</span>";
-  el("clockSource").textContent=receiving ? "固件配置值" : "上报值";
+  el("clockSource").textContent=receiving ? "配置主频" : "处理器主频";
   el("wifi").textContent=({ipv4_up:"已连接",setup:"配网模式",associating:"正在联网",waiting_for_network:"等待联网",waiting_for_hotspot:"等待联网"})[r.wifi] || "未就绪";
   el("dns").textContent="DNS "+(r.dns==="ok"?"正常":r.dns || "未知");
-  el("stamp").textContent="最近采集 "+time(r.at);
-  el("count").textContent=rows.length+" 个采样点";
+  el("stamp").textContent=time(r.at);
+  el("count").textContent=rows.length+" 点";
   el("export").disabled=false;
   draw();
 }
 
 function stop(label) {
+  clearTimeout(expiry);
   setSample(null);
   running=false;
   clearTimeout(timer);
@@ -243,10 +245,15 @@ async function read() {
     const response=await fetch("./api/status",{headers:{"X-RA6W1":"read"},cache:"no-store",signal:AbortSignal.timeout(8000)});
     if (!response.ok) throw new Error("读取失败 "+response.status);
     const r=await response.json();
+    clearTimeout(expiry);
     setSample(r,"USB 采集",10000);
+    expiry=setTimeout(()=>{
+      setSample(null);
+      state("USB 数据已过期");
+    },10000);
     render(r);
     notice("");
-    state(running?"实时采集中 · J-Link RTT":"单次采样完成",running);
+    state(running?"USB 只读":"USB 单次读取",running);
   } catch (e) {
     console.warn("采集失败",e);
     stop("设备不可用");
@@ -330,14 +337,13 @@ async function openStream() {
       }
       setSample(r,"EMQX",4000);
       render(r);
-      el("stamp").textContent="收到于 "+time(r.at)+"."+String(r.at%1000).padStart(3,"0");
       showServices(r);
       clearTimeout(watchdog);
       watchdog=setTimeout(()=>{
         clearTimeout(supplyTimeout);
         setSample(null);
         receiving=false;
-        state("实时数据中断 · 正在获取快照");
+        state("实时中断，正在读取快照");
         readCloud();
       },4000);
     });
@@ -358,7 +364,7 @@ function pauseCloud() {
   generation++;
   clearTimeout(timer);
   clearTimeout(expiry);
-  el("remote").textContent="云端监测";
+  el("remote").textContent="恢复监测";
 }
 
 async function readCloud() {
@@ -369,22 +375,22 @@ async function readCloud() {
     clearTimeout(expiry);
     if (!r) {
       setSample(null);
-      state("等待首次上报");
-      notice("还没有收到板子的读数。");
+      state("等待设备上报");
+      notice("");
     } else {
       if (rows.at(-1)?.at>r.at) rows.length=0;
       if (rows.at(-1)?.at!==r.at) render(r);
-      el("stamp").textContent="收到于 "+new Date(r.at).toLocaleString();
+      el("stamp").textContent=r.age_s<45 ? time(r.at) : new Date(r.at).toLocaleString();
       showServices(r);
       const stale=()=>{
         setSample(null);
-        state("数据已过期 · 设备可能离线");
-        notice("超过 45 秒没有新上报，以下为最后一次读数。");
+        state("数据已过期");
+        notice("已超过 45 秒未收到数据，设备状态为上次记录。");
       };
       if (r.age_s>=45) stale();
       else {
         setSample(r,"云端快照",(45-r.age_s)*1000);
-        state("云端快照 · Supabase",true);
+        state("云端快照");
         notice("");
         expiry=setTimeout(stale,(45-r.age_s)*1000);
       }
@@ -394,7 +400,7 @@ async function readCloud() {
     clearTimeout(expiry);
     setSample(null);
     state("云端读取失败");
-    notice(error.message==="Board owner only"?"请用绑定开发板的 GitHub 账号登录。":"请检查网络和登录状态。已有读数仅供参考。");
+    notice(error.message==="Board owner only"?"请用绑定开发板的 GitHub 账号登录。":"未收到新数据，请检查网络和登录状态。");
     if (/owner only|refresh token|JWT|登录|permission denied|invalid claim/i.test(error.message)) {
       pauseCloud();
       el("remote").textContent="重新登录";
@@ -415,12 +421,13 @@ function startCloud() {
   rows.length=0;
   for (const key of ["up","heap","clock","wifi","low","dns","stamp"]) el(key).textContent="—";
   el("count").textContent="0 个采样点";
+  telemetry.hidden=true;
   canvas.closest(".chart").hidden=true;
   el("export").disabled=true;
   el("services").hidden=true;
   draw();
   notice("");
-  state("正在读取 Supabase…");
+  state("正在连接…");
   el("remote").textContent="暂停监测";
   readCloud();
   openStream();
@@ -429,7 +436,6 @@ function startCloud() {
 if (!local) {
   if ("serviceWorker" in navigator) navigator.serviceWorker.register("./sw.js")
     .catch(error=>console.warn("离线缓存不可用",error));
-  el("stamp").textContent="支持登录查看或导入历史数据";
   el("import").hidden=false;
   el("import").onclick=()=>el("file").click();
   el("file").onchange=async event=>{
@@ -463,23 +469,23 @@ if (!local) {
       rows.length=0;
       rows.push(...samples.slice(0,-1));
       render(samples.at(-1));
-      state("历史记录 · 非实时");
+      state("CSV 历史记录");
       el("stamp").textContent=new Date(rows.at(-1).at).toLocaleString();
-      notice("以下为导入文件的历史读数，文件仅在当前页面处理。");
+      notice("");
     } catch (e) {
       notice(e.message+"，请使用本机上位机导出的原始 CSV。");
     }
   };
-  state("登录后查看云端状态");
+  state("登录查看设备");
   el("remote").hidden=false;
   el("toggle").hidden=el("refresh").hidden=true;
   if (!cloud.session) {
     el("remote").textContent="GitHub 登录";
     el("remote").onclick=login;
-    notice("请用绑定开发板的 GitHub 账号登录。配网无需登录。");
+    el("remote").classList.add("login");
   } else {
     el("remote").onclick=()=>{
-      if (monitoring) { pauseCloud(); state("已暂停 · 保留最后读数"); }
+      if (monitoring) { pauseCloud(); state("监测已暂停"); }
       else startCloud();
     };
     document.addEventListener("visibilitychange",()=>{

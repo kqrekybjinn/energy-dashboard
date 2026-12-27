@@ -1,16 +1,15 @@
-import { cloud, CLOUD_API_VERSION } from "./cloud.js";
+import { cloud } from "./cloud.js";
+import mqtt from "./vendor/mqtt-5.10.3.js";
 import { createMQTTSource } from "./mqtt-source.js";
-import { DASHBOARD_RUNTIME_DEFAULTS, DEFAULT_MQTT_CONFIG, hasChannelStructureChange, normalizeMqttConfig } from "./protocol.js";
+import { DASHBOARD_RUNTIME_DEFAULTS, DEFAULT_MQTT_CONFIG, normalizeMqttConfig } from "./protocol.js";
 
-const DB_NAME = "energy-dashboard-db";
-const DB_VERSION = 1;
 const APP_VERSION_KEY = "energy-dashboard-app-version";
 const SW_CACHE_PREFIX = "energy-dashboard-";
 const MQTT_CONFIG_KEY = "energy-dashboard-mqtt-config";
 function loadMqttConfig() {
   let cfg = {};
   try { cfg = JSON.parse(localStorage.getItem(MQTT_CONFIG_KEY) || "null") || {}; }
-  catch { cfg = {}; }
+  catch (error) { console.warn("无法读取 MQTT 配置", error); }
   cfg = {
     brokerUrl: cfg.brokerUrl || localStorage.getItem("mqtt_broker") || DEFAULT_MQTT_CONFIG.brokerUrl,
     deviceId: cfg.deviceId || localStorage.getItem("mqtt_device_id") || DEFAULT_MQTT_CONFIG.deviceId,
@@ -27,84 +26,102 @@ function saveMqttConfig(cfg) {
   localStorage.setItem("mqtt_password", cfg.password || "");
 }
 
-// ---- 默认空帧 ---------------------------------------------------------------
 
-function emptyMPPT() { return { solar_voltage:0, solar_current:0, solar_power:0, battery_voltage:0, battery_current:0, battery_power:0, battery_soc:0, battery_temp:0, charge_mode:"OFF", pwm_duty:0, efficiency:0, error_code:0 }; }
-function emptyChannel(letter) { return { letter, enabled:false, label:`通道 ${letter.toUpperCase()}`, set_voltage:0, set_current:0, current_limit:0, actual_voltage:0, actual_current:0, actual_power:0, temperature:0, error_code:0 }; }
-
-// ---- 应用状态 ---------------------------------------------------------------
-
+const pages = { dashboard: "输出", data: "光伏", settings: "设置" };
+const series = {
+  channels: [
+    ["actual_voltage", "实测电压", "V", "#125fd1", 2],
+    ["set_voltage", "设定电压", "V", "#008477", 2],
+    ["actual_current", "电流", "A", "#007f80", 3],
+    ["actual_power", "功率", "W", "#a65a0e", 2]
+  ],
+  mppt: [
+    ["solar_power", "光伏功率", "W", "#125fd1", 1],
+    ["battery_power", "电池功率", "W", "#008477", 1],
+    ["solar_voltage", "光伏电压", "V", "#125fd1", 1],
+    ["battery_voltage", "电池电压", "V", "#008477", 1],
+    ["solar_current", "光伏电流", "A", "#125fd1", 2],
+    ["battery_current", "电池电流", "A", "#008477", 2]
+  ]
+};
+const units = { V: "电压", A: "电流", W: "功率" };
+const modes = { MPPT: "MPPT", FLOAT: "浮充", OFF: "关闭" };
 const state = {
-  view: new URLSearchParams(location.search).get("view") === "settings" ? "settings" : "dashboard",
+  view: "dashboard",
   cloudConfigured: cloud.configured,
   cloudUser: null, cloudProfile: null, cloudReady: false,
   appVersion: { current: localStorage.getItem(APP_VERSION_KEY) || "", latest: "", checking: true, updateAvailable: false, error: "" },
-
-  // Data source
-  sourceMode: "mqtt",      // "sim" | "mqtt"
-  deviceConnected: false,
-  streaming: DASHBOARD_RUNTIME_DEFAULTS.autoRecord,
-  sampleCount: 300,
-  chartMode: "wave",       // "wave" | "raw"
-  selectedNode: "channel_a", // 波形图当前选中的节点
-
-  // Multi-channel live data
-  mppt: emptyMPPT(),
-  channel_a: emptyChannel("a"),
-  channel_b: emptyChannel("b"),
-  channel_c: emptyChannel("c"),
-  system: { cpu_pct:0, mem_mb:0, disk_mb:0, signal_dbm:0, network_type:"LTE", uptime_s:0 },
-  voice: null,
-
-  // Per-node time-series for waveform chart
-  nodeSeries: { mppt:[], channel_a:[], channel_b:[], channel_c:[] },
-
-  // MQTT config
-  mqtt: {
-    brokerUrl: loadMqttConfig().brokerUrl || DEFAULT_MQTT_CONFIG.brokerUrl,
-    deviceId: loadMqttConfig().deviceId || DEFAULT_MQTT_CONFIG.deviceId,
-    username: loadMqttConfig().username ?? DEFAULT_MQTT_CONFIG.username,
-    password: loadMqttConfig().password ?? DEFAULT_MQTT_CONFIG.password,
-  },
-  mqttStatus: { state:"idle", detail:"" },
-  mqttLogs: [],
-
-  // Chart channels (derived from selectedNode)
-  channels: [],
-  rawLines: [],
+  mqtt: loadMqttConfig(),
+  mqttStatus: "idle",
+  selectedNode: "channel_a",
+  sampleCount: 300, chartMode: "wave", unit: "V",
+  nodes: {},
+  nodeSeries: { mppt:[], channel_a:[], channel_b:[], channel_c:[] }
 };
-
 const view = document.querySelector("#view");
 const toast = document.querySelector("#toast");
-let dbPromise = null;
-let toastTimer = null;
-let dataSource = null;
-let chart = null;
-let chartTimer = null;
-let dashboardRenderPending = false;
+const nav = document.querySelector("#siteNav");
+let toastTimer;
+let dataSource;
+let pendingPaint;
+const formatTime = new Intl.DateTimeFormat("zh-CN", { hour:"2-digit", minute:"2-digit", second:"2-digit", hour12:false });
 
-boot();
-
-async function boot() {
-  bindGlobalEvents();
-  await initCloud();
-  registerServiceWorker();
-  checkAppVersion();
-  render();
-  if (DASHBOARD_RUNTIME_DEFAULTS.autoConnect) startDefaultDeviceConnection();
+function currentPage() {
+  const page = new URLSearchParams(location.search).get("view");
+  return Object.hasOwn(pages, page) ? page : "dashboard";
 }
 
-// ============================================================
-//  Cloud init
-// ============================================================
+function navigate(page) {
+  state.view = page;
+  if (page === "data") { state.selectedNode = "mppt"; state.unit = "W"; }
+  if (page === "dashboard" && state.selectedNode === "mppt") {
+    state.selectedNode = "channel_a";
+    state.unit = "V";
+  }
+  for (const a of nav.querySelectorAll("nav a")) {
+    if (a.dataset.view === page) a.setAttribute("aria-current", "page");
+    else a.removeAttribute("aria-current");
+  }
+  document.title = pages[page] + " · 能源管理终端";
+  render();
+  window.scrollTo(0,0);
+}
 
-async function initCloud() {
-  if (!state.cloudConfigured) { state.cloudReady = true; return; }
-  if (cloud.handleAuthRedirect() && sessionStorage.getItem("returnToBoard")) {
+async function boot() {
+  if (state.cloudConfigured && cloud.handleAuthRedirect() && sessionStorage.getItem("returnToBoard")) {
     sessionStorage.removeItem("returnToBoard");
     location.replace("./ra6w1.html");
     return;
   }
+  nav.addEventListener("click", event => {
+    const link = event.target.closest("a[data-view]");
+    if (!link || link.dataset.view === "supply" || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    history.pushState(null, "", link.href);
+    navigate(link.dataset.view);
+  });
+  window.addEventListener("popstate", () => navigate(currentPage()));
+  window.addEventListener("resize", drawWave);
+  view.addEventListener("click", handleViewClick);
+  view.addEventListener("input", event => {
+    const input = event.target;
+    if (input.matches(".traces input")) drawWave();
+    if (input.id === "sampleCount" && input.value && input.validity.valid) state.sampleCount = input.valueAsNumber;
+    if (input.matches(".stepper input")) {
+      input.dataset.edited = "yes";
+      input.closest(".adjust").querySelector("[data-channel]").disabled = !input.value || !input.validity.valid;
+    }
+  });
+  navigate(currentPage());
+  if (DASHBOARD_RUNTIME_DEFAULTS.autoConnect) startDefaultDeviceConnection();
+  registerServiceWorker();
+  checkAppVersion();
+  await initCloud();
+  if (state.view === "settings") document.querySelector("#account").innerHTML = renderAccount();
+}
+
+async function initCloud() {
+  if (!state.cloudConfigured) { state.cloudReady = true; return; }
   if (!cloud.session?.access_token) { state.cloudReady = true; return; }
   try {
     const user = await cloud.getUser();
@@ -122,854 +139,521 @@ async function initCloud() {
   } finally { state.cloudReady = true; }
 }
 
-// ============================================================
-//  Global events
-// ============================================================
-
-function bindGlobalEvents() {
-  document.querySelectorAll(".tab-button").forEach((btn) => {
-    btn.addEventListener("click", () => { state.view = btn.dataset.view; render(); });
-  });
-  view.addEventListener("click", handleViewClick);
-  view.addEventListener("input", handleViewInput);
-}
 
 async function handleViewClick(event) {
   const target = event.target.closest("[data-action]");
   if (!target) return;
-  const a = target.dataset.action;
-
-  // Auth
-  if (a === "sign-in-provider") await signInProvider(target.dataset.provider || "github");
-  if (a === "sign-out") await signOutCloud();
-  if (a === "save-profile") await saveProfile();
-  if (a === "refresh-app") await refreshAppAssets();
-
-  // Device
-  if (a === "chart-wave") { state.chartMode = "wave"; render(); }
-  if (a === "chart-raw") { state.chartMode = "raw"; render(); }
-
-  // Node selection for chart
-  if (a === "select-node") {
-    state.selectedNode = target.dataset.node;
-    rebuildChannels();
-    render();
-  }
-
-  // Channel control
-  if (a === "ch-toggle") sendChannelToggle(target.dataset.channel);
-  if (a === "ch-set-voltage") sendChannelSetVoltage(target.dataset.channel);
-  if (a === "ch-set-current") sendChannelSetCurrent(target.dataset.channel);
-  if (a === "mppt-set-mode") sendMpptSetMode(target.dataset.mode);
-
-  // System
-  if (a === "system-restart") { dataSource?.sendCommand("system", { cmd:"restart" }); showToast("已发送重启指令"); }
-  if (a === "system-fwupdate") { dataSource?.sendCommand("system", { cmd:"firmware_update" }); showToast("已发送固件升级指令"); }
-
-  // MQTT config
-  if (a === "mqtt-save") saveMqttConfigToState();
-  if (a === "source-mode") {
-    state.sourceMode = target.dataset.mode;
-    startDefaultDeviceConnection();
-    showToast(`已切换到 ${state.sourceMode==="mqtt"?"MQTT":"模拟"} 模式`);
+  const { action, node, channel, mode, kind } = target.dataset;
+  switch (action) {
+    case "sign-in-provider": await signInProvider("github"); break;
+    case "sign-out": await signOutCloud(); break;
+    case "save-profile": await saveProfile(); break;
+    case "refresh-app": await refreshAppAssets(); break;
+    case "mqtt-save": saveMqttConfigToState(); break;
+    case "select-node":
+      if (state.selectedNode !== node) { state.selectedNode = node; renderDashboard(); }
+      break;
+    case "chart-mode": state.chartMode = mode; refreshChartPanel(); break;
+    case "chart-unit": state.unit = target.dataset.unit; refreshChartPanel(); break;
+    case "step": {
+      const field = target.parentElement.querySelector("input");
+      if (target.dataset.dir === "up") field.stepUp(); else field.stepDown();
+      field.dispatchEvent(new Event("input",{bubbles:true}));
+      break;
+    }
+    case "ch-toggle":
+      sendDeviceCommand("channel_" + channel,{ cmd:"set_enabled", value:!state.nodes["channel_" + channel].enabled });
+      break;
+    case "ch-set": {
+      const field = document.getElementById(kind + "_" + channel);
+      if (!field.reportValidity()) return;
+      if (sendDeviceCommand("channel_" + channel, {cmd:"set_" + kind, value:field.valueAsNumber})) {
+        delete field.dataset.edited;
+      }
+      break;
+    }
+    case "mppt-set-mode": sendDeviceCommand("mppt", {cmd:"set_charge_mode",value:mode}); break;
+    case "system-restart": sendDeviceCommand("system",{cmd:"restart"}); break;
+    case "system-fwupdate": sendDeviceCommand("system",{cmd:"firmware_update"}); break;
   }
 }
-
-function handleViewInput(event) {
-  const t = event.target;
-  if (t.id === "sampleCount") state.sampleCount = Number(t.value) || 300;
-}
-
-// ============================================================
-//  Render dispatch
-// ============================================================
 
 function render() {
-  document.querySelectorAll(".tab-button").forEach((b) => b.classList.toggle("is-active", b.dataset.view === state.view));
   if (state.view === "dashboard") renderDashboard();
-  if (state.view === "data") renderData();
-  if (state.view === "settings") renderSettings();
+  else if (state.view === "data") renderData();
+  else renderSettings();
 }
 
-// ============================================================
-//  DASHBOARD — 多节点面板 + 波形图
-// ============================================================
+function numberText(value, places=0) {
+  return Number.isFinite(value) ? value.toFixed(places) : "—";
+}
+
+function connectionText() {
+  switch (state.mqttStatus) {
+    case "connected": return "MQTT 已连接";
+    case "connecting": return "正在连接";
+    case "error": return "连接失败";
+    case "disconnected": return "等待重连";
+    default: return "网关未连接";
+  }
+}
+
+function connectionStatus() {
+  return `<span class="connection" role="status" data-state="${state.mqttStatus}">${connectionText()}</span>`;
+}
+
+function heading(title) {
+  return `<div class="heading"><h1>${title}</h1>
+    <a class="device" href="./index.html?view=settings">
+      <span class="device-id">${escapeHtml(state.mqtt.deviceId)}</span>${connectionStatus()}
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>
+    </a>
+  </div>`;
+}
 
 function renderDashboard() {
-  if (state.selectedNode === "mppt") {
-    state.selectedNode = "channel_a";
-    rebuildChannels();
-  }
-  view.innerHTML = `
-    <div class="dashboard-grid">
-      <div class="dash-left">
-        ${renderDeviceBar()}
-        ${renderNodeCardChannel("a")}
-        ${renderNodeCardChannel("b")}
-        ${renderNodeCardChannel("c")}
-        ${renderSystemBar()}
+  view.innerHTML = `${heading("输出通道")}
+    <section class="instrument">
+      <div class="display">
+        <div class="channel-picker" role="group" aria-label="选择输出通道">
+          ${["a","b","c"].map(renderNodeCardChannel).join("")}
+        </div>
+        <div id="outputMeasurements">${outputMeasurements()}</div>
       </div>
-      <div class="dash-right">
-        ${renderChartPanel(["channel_a", "channel_b", "channel_c"])}
-      </div>
-    </div>
-  `;
-  if (state.chartMode === "wave" && state.streaming) initChart();
-}
-
-// ---- 设备连接条 -------------------------------------------------------------
-
-function renderDeviceBar() {
-  const dot = state.deviceConnected ? '<span class="conn-dot on"></span>' : '<span class="conn-dot"></span>';
-  const label = state.deviceConnected
-    ? (state.sourceMode === "mqtt" ? `MQTT · ${escapeHtml(state.mqtt.deviceId)}` : "模拟数据")
-    : "未连接";
-
-  return `
-    <section class="panel device-bar">
-      <div class="device-bar-left">${dot}<span class="device-bar-label">${label}</span></div>
-      <div class="device-bar-right">
-        <a href="./ra6w1.html">RA6W1 ↗</a>
-        <span class="device-bar-samples">${state.sampleCount} 点</span>
-      </div>
+      <div id="controls" class="controls">${outputControls()}</div>
     </section>
-  `;
+    ${renderChartPanel()}
+    ${renderSystemBar()}`;
+  drawWave();
 }
-
-// ---- MPPT 节点卡片 ---------------------------------------------------------
-
-function renderNodeCardMPPT() {
-  const m = state.mppt;
-  const selected = state.selectedNode === "mppt" ? " node-card--selected" : "";
-  const soc = m.battery_soc || 0;
-  const socColor = soc > 60 ? "var(--good)" : soc > 20 ? "#d97706" : "var(--danger)";
-
-  return `
-    <section class="panel node-card${selected}" data-action="select-node" data-node="mppt">
-      <div class="node-card-header">
-        <span class="node-icon">☀</span>
-        <span class="node-title">MPPT 太阳能</span>
-        <span class="node-mode ${m.charge_mode==='MPPT'?'good':''}">${escapeHtml(m.charge_mode)}</span>
-      </div>
-      <div class="node-metrics-row">
-        <div class="node-metric">
-          <span class="nm-label">光伏</span>
-          <span class="nm-value" id="live-mppt-sv">${m.solar_voltage.toFixed(1)}<small>V</small> ${m.solar_current.toFixed(2)}<small>A</small></span>
-        </div>
-        <div class="node-metric">
-          <span class="nm-label">功率</span>
-          <span class="nm-value" id="live-mppt-sp">${m.solar_power.toFixed(1)}<small>W</small></span>
-        </div>
-      </div>
-      <div class="node-metrics-row">
-        <div class="node-metric">
-          <span class="nm-label">电池</span>
-          <span class="nm-value" id="live-mppt-bv">${m.battery_voltage.toFixed(1)}<small>V</small> ${m.battery_current.toFixed(2)}<small>A</small></span>
-        </div>
-        <div class="node-metric">
-          <span class="nm-label">功率</span>
-          <span class="nm-value" id="live-mppt-bp">${m.battery_power.toFixed(1)}<small>W</small></span>
-        </div>
-      </div>
-      <div class="soc-bar">
-        <div class="soc-fill" id="live-mppt-soc-fill" style="width:${Math.min(100,soc)}%;background:${socColor}"></div>
-        <span class="soc-text" id="live-mppt-soc">SOC ${soc.toFixed(0)}%</span>
-      </div>
-      <div class="node-extra">
-        <span>温度 <span id="live-mppt-temp">${m.battery_temp.toFixed(1)}</span>°C</span>
-        <span>效率 <span id="live-mppt-eff">${m.efficiency.toFixed(1)}</span>%</span>
-        <span>PWM ${m.pwm_duty}</span>
-        ${m.error_code !== 0 ? `<span class="danger">错误 ${m.error_code}</span>` : ""}
-      </div>
-      <div class="node-actions">
-        <button class="button small-button" type="button" data-action="mppt-set-mode" data-mode="MPPT">MPPT</button>
-        <button class="button small-button" type="button" data-action="mppt-set-mode" data-mode="FLOAT">浮充</button>
-        <button class="danger-button" type="button" data-action="mppt-set-mode" data-mode="OFF">关闭</button>
-      </div>
-    </section>
-  `;
-}
-
-// ---- 通道节点卡片 -----------------------------------------------------------
 
 function renderNodeCardChannel(letter) {
-  const ch = state[`channel_${letter}`];
-  const selected = state.selectedNode === `channel_${letter}` ? " node-card--selected" : "";
-  const isAC = ch.type === "ac_switch" || /交流/.test(ch.label || "");
-  const statusBadge = ch.enabled
-    ? '<span class="node-mode good">已开启</span>'
-    : '<span class="node-mode">已关闭</span>';
-
-  return `
-    <section class="panel node-card${selected}" data-action="select-node" data-node="channel_${letter}">
-      <div class="node-card-header">
-        <span class="node-icon ch-icon-${letter}">⚡</span>
-        <span class="node-title">${escapeHtml(ch.label || `通道 ${letter.toUpperCase()}`)}</span>
-        ${statusBadge}
-      </div>
-      ${ch.enabled ? `
-      <div class="node-metrics-row">
-        <div class="node-metric">
-          <span class="nm-label">实际电压</span>
-          <span class="nm-value" id="live-ch${letter}-v">${ch.actual_voltage.toFixed(2)}<small>V</small></span>
-        </div>
-        <div class="node-metric">
-          <span class="nm-label">${isAC ? "额定电压" : "设定电压"}</span>
-          <span class="nm-value">${ch.set_voltage.toFixed(2)}<small>V</small></span>
-        </div>
-      </div>
-      <div class="node-metrics-row">
-        <div class="node-metric">
-          <span class="nm-label">电流</span>
-          <span class="nm-value" id="live-ch${letter}-c">${ch.actual_current.toFixed(3)}<small>A</small></span>
-        </div>
-        <div class="node-metric">
-          <span class="nm-label">功率</span>
-          <span class="nm-value" id="live-ch${letter}-p">${ch.actual_power.toFixed(2)}<small>W</small></span>
-        </div>
-      </div>
-      <div class="node-extra">
-        <span>温度 <span id="live-ch${letter}-temp">${ch.temperature.toFixed(1)}</span>°C</span>
-        ${ch.error_code !== 0 ? `<span class="danger">错误 ${ch.error_code}</span>` : ""}
-      </div>
-      ` : `<div class="node-metric"><span class="nm-value subtle">通道未开启</span></div>`}
-      <div class="node-actions">
-        ${isAC ? "" : `
-        <div class="voltage-setter">
-          <input class="voltage-input" id="voltage_${letter}" type="number" value="${ch.set_voltage || 5.0}" step="0.1" min="0" max="${letter === "b" ? 60 : 30}" />
-          <span class="voltage-unit">V</span>
-          <button class="button small-button" type="button" data-action="ch-set-voltage" data-channel="${letter}">设定</button>
-        </div>
-        <div class="voltage-setter">
-          <input class="voltage-input" id="current_${letter}" type="number" value="${ch.set_current || ch.current_limit || 1.0}" step="0.1" min="0" max="${letter === "b" ? 3 : 5}" />
-          <span class="voltage-unit">A</span>
-          <button class="button small-button" type="button" data-action="ch-set-current" data-channel="${letter}">限流</button>
-        </div>
-        `}
-        <button class="${ch.enabled ? 'danger-button' : 'button'} small-button" type="button" data-action="ch-toggle" data-channel="${letter}">
-          ${ch.enabled ? '关闭' : '开启'}
-        </button>
-      </div>
-    </section>
-  `;
+  const key = "channel_" + letter;
+  return `<button type="button" data-action="select-node" data-node="${key}" aria-pressed="${key === state.selectedNode}">
+    <i class="indicator" data-enabled="${state.nodes[key]?.enabled}"></i>通道 ${letter.toUpperCase()}
+  </button>`;
 }
 
-// ---- 系统状态条 -------------------------------------------------------------
+function received(row) {
+  return row.receivedAt ? "收到于 " + formatTime.format(row.receivedAt) : "等待读数";
+}
+
+function fault(code) {
+  return code ? `<strong class="fault">故障 ${escapeHtml(code)}</strong>` : "";
+}
+
+function isAC(channel) {
+  return channel.type === "ac_switch" || /交流/.test(channel.label);
+}
+
+function outputMeasurements() {
+  const ch = state.nodes[state.selectedNode] || {};
+  const name = ch.label || (isAC(ch) ? "交流输出" : "输出实测");
+  const status = ch.enabled == null ? "" : ch.enabled ? "输出开启" : "输出关闭";
+  return `<div class="meter-heading">
+      <b>${escapeHtml(name)}</b>${fault(ch.error_code)}
+      <span>${received(ch)}</span>
+    </div>
+    <div class="dials">
+      <div><small>电压</small><output>${numberText(ch.actual_voltage,2)}</output><span>V</span></div>
+      <div><small>电流</small><output>${numberText(ch.actual_current,3)}</output><span>A</span></div>
+    </div>
+    <div class="meter-bottom">
+      <span>功率 <b>${numberText(ch.actual_power,2)} W</b></span>
+      <span>温度 <b>${numberText(ch.temperature,1)} °C</b></span>
+      <b class="output-state">${status}</b>
+    </div>`;
+}
+
+function adjustment(letter, kind, value, max) {
+  const voltage = kind === "voltage";
+  const label = voltage ? "设定电压" : "限流";
+  const id = kind + "_" + letter;
+  const inactive = state.nodes[state.selectedNode] ? "" : "disabled";
+  return `<div class="adjust">
+    <label for="${id}">${label}</label>
+    <div class="stepper">
+      <button type="button" data-action="step" data-dir="down" aria-label="调低${label}" ${inactive}>−</button>
+      <input id="${id}" type="number" step="0.1" min="0" max="${max}" required inputmode="decimal"
+        value="${Number.isFinite(value)?value:""}" placeholder="—" ${inactive}>
+      <span>${voltage?"V":"A"}</span>
+      <button type="button" data-action="step" data-dir="up" aria-label="调高${label}" ${inactive}>+</button>
+    </div>
+    <button class="secondary" type="button" data-action="ch-set" data-kind="${kind}" data-channel="${letter}"
+      aria-label="应用${label}" disabled>应用</button>
+  </div>`;
+}
+
+function outputControls() {
+  const ch = state.nodes[state.selectedNode] || {};
+  const letter = state.selectedNode.at(-1);
+  const maxV = letter === "b" ? 60 : 30;
+  const maxA = letter === "b" ? 3 : 5;
+  return `<h2>通道 ${letter.toUpperCase()} 设置</h2>
+    ${isAC(ch) ? `<p>额定电压 <b>${numberText(ch.set_voltage,2)} V</b></p>` :
+      adjustment(letter, "voltage", ch.set_voltage, Math.min(ch.range?.voltage_max ?? maxV, maxV)) +
+      adjustment(letter, "current", ch.set_current, Math.min(ch.range?.current_max ?? maxA, maxA))}
+    <button class="toggle" type="button" data-action="ch-toggle" data-channel="${letter}"
+      ${ch.enabled == null ? "disabled" : ""} data-on="${!!ch.enabled}">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v9M7 5a9 9 0 1 0 10 0"/></svg>
+      ${ch.enabled == null ? "输出开关" : ch.enabled ? "关闭输出" : "开启输出"}
+    </button>`;
+}
+
+function renderData() {
+  view.innerHTML = `${heading("光伏充电")}
+    <section class="instrument">
+      <div class="display" id="solarMeasurements">${renderNodeCardMPPT()}</div>
+      <div id="solarControls" class="controls">${solarControls()}</div>
+    </section>
+    ${renderChartPanel()}
+    ${renderSystemBar()}`;
+  drawWave();
+}
+
+function renderNodeCardMPPT() {
+  const m = state.nodes.mppt || {};
+  const soc = Number.isFinite(m.battery_soc) && m.battery_soc >= 0 && m.battery_soc <= 100 ? m.battery_soc : null;
+  return `<div class="meter-heading">
+      <b>充电状态</b>${fault(m.error_code)}
+      <span>${received(m)}</span>
+    </div>
+    <div class="dials solar">
+      <div>
+        <small><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3M5 5l2 2m10 10 2 2M5 19l2-2M17 7l2-2"/></svg>光伏输入</small>
+        <output>${numberText(m.solar_power,1)}</output><span>W</span>
+        <small>${numberText(m.solar_voltage,1)} V　${numberText(m.solar_current,2)} A</small>
+      </div>
+      <div>
+        <small><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 6h17v12H2zM22 10v4M5 9v6m4-6v6"/></svg>电池端</small>
+        <output>${numberText(m.battery_power,1)}</output><span>W</span>
+        <small>${numberText(m.battery_voltage,1)} V　${numberText(m.battery_current,2)} A</small>
+      </div>
+    </div>
+    <div class="soc">
+      <span>电池电量</span>
+      <div class="track">${soc == null ? "" : `<i style="width:${soc}%"></i>`}</div>
+      <b>${numberText(soc)} %</b>
+    </div>`;
+}
+
+function solarControls() {
+  const m = state.nodes.mppt || {};
+  return `<h2>充电模式</h2>
+    <div class="modes" role="group" aria-label="充电模式">
+      ${Object.entries(modes).map(([key,title])=>`<button type="button" data-action="mppt-set-mode" data-mode="${key}"
+        aria-pressed="${m.charge_mode === key}" ${m.charge_mode == null ? "disabled" : ""}>${title}</button>`).join("")}
+    </div>
+    <dl class="pv-readings">
+      <div><dt>转换效率</dt><dd>${numberText(m.efficiency,1)} %</dd></div>
+      <div><dt>电池温度</dt><dd>${numberText(m.battery_temp,1)} °C</dd></div>
+      <div><dt>PWM 占空比</dt><dd>${numberText(Number.isFinite(m.pwm_duty)?m.pwm_duty*100/255:null,1)} %</dd></div>
+    </dl>`;
+}
 
 function renderSystemBar() {
-  const s = state.system;
-  const sigBars = s.signal_dbm >= -70 ? "▂▄▆█" : s.signal_dbm >= -85 ? "▂▄▆_" : s.signal_dbm >= -100 ? "▂▄__" : "▂___";
-  const uptime = fmtUptime(s.uptime_s);
-
-  return `
-    <section class="panel sys-bar">
-      <div class="sys-bar-row">
-        <span class="sys-item">📶 ${sigBars} ${s.signal_dbm} dBm</span>
-        <span class="sys-item">📡 ${escapeHtml(s.network_type)}</span>
-        <span class="sys-item">⏱ ${uptime}</span>
-        <span class="sys-item">🖥 CPU ${s.cpu_pct.toFixed(0)}%</span>
-        <span class="sys-item">💾 ${s.mem_mb}MB</span>
-      </div>
-      <div class="sys-actions">
-        <button class="button small-button" type="button" data-action="system-restart">重启网关</button>
-        <button class="button small-button" type="button" data-action="system-fwupdate">升级固件</button>
-      </div>
-    </section>
-  `;
-}
-
-function fmtUptime(s) {
-  if (!s || s <= 0) return "—";
-  const d = Math.floor(s / 86400);
-  const h = Math.floor((s % 86400) / 3600);
-  const m = Math.floor((s % 3600) / 60);
-  if (d > 0) return `${d}d ${h}h`;
-  if (h > 0) return `${h}h ${m}m`;
-  return `${m}m`;
-}
-
-// ============================================================
-//  Chart — 动态切换节点数据源
-// ============================================================
-
-function nodeSeriesConfig(node) {
-  if (node === "mppt") return [
-    { key:"solar_voltage",  name:"光伏电压", color:"#FD42AC", unit:"V" },
-    { key:"solar_current",  name:"光伏电流", color:"#FF33FF", unit:"A" },
-    { key:"solar_power",    name:"光伏功率", color:"#FF5C5C", unit:"W" },
-    { key:"battery_voltage",name:"电池电压", color:"#398AD9", unit:"V" },
-    { key:"battery_current",name:"电池电流", color:"#5BEC8D", unit:"A" },
-    { key:"battery_power",  name:"电池功率", color:"#FFFF00", unit:"W" },
-  ];
-  // Channel nodes
-  return [
-    { key:"actual_voltage", name:"实际电压", color:"#398AD9", unit:"V" },
-    { key:"set_voltage",    name:"设定电压", color:"#FD42AC", unit:"V", dash:[6,3] },
-    { key:"actual_current", name:"实际电流", color:"#5BEC8D", unit:"A" },
-    { key:"actual_power",   name:"实际功率", color:"#FF5C5C", unit:"W" },
-  ];
-}
-
-function rebuildChannels() {
-  const cfg = nodeSeriesConfig(state.selectedNode);
-  const series = state.nodeSeries[state.selectedNode] || [];
-  state.channels = cfg.map((c) => ({
-    ...c,
-    data: series.map((f) => f[c.key] ?? null),
-  }));
-}
-
-function defaultChannels() {
-  const cfg = nodeSeriesConfig(state.selectedNode);
-  return cfg.map((c) => ({ ...c, data: [] }));
-}
-
-function renderChartPanel(allowedNodes = ["mppt", "channel_a", "channel_b", "channel_c"]) {
-  const nodeNames = {
-    mppt: "☀ MPPT",
-    channel_a: "⚡ 通道 A", channel_b: "⚡ 通道 B", channel_c: "⚡ 通道 C",
-  };
-  const visibleNodes = Object.entries(nodeNames).filter(([key]) => allowedNodes.includes(key));
-
-  return `
-    <section class="panel chart-panel">
-      <div class="chart-toolbar">
-        <h2>可视化图表</h2>
-        <div class="chart-tabs">
-          <button class="tab-pill ${state.chartMode==='wave'?'active':''}" type="button" data-action="chart-wave">波形图</button>
-          <button class="tab-pill ${state.chartMode==='raw'?'active':''}" type="button" data-action="chart-raw">原始数据</button>
-        </div>
-      </div>
-      <div class="node-selector">
-        ${visibleNodes.map(([k,v]) =>
-          `<button class="tab-pill node-pill ${state.selectedNode===k?'active':''}" type="button" data-action="select-node" data-node="${k}">${v}</button>`
-        ).join("")}
-      </div>
-      ${state.chartMode === 'wave' ? renderWaveView() : renderRawView()}
-    </section>
-  `;
-}
-
-function renderWaveView() {
-  if (!state.channels.length) state.channels = defaultChannels();
-  return `
-    <div class="wave-container"><canvas id="waveChart"></canvas></div>
-    <div class="chart-legend">
-      ${state.channels.map((ch, i) => `
-        <label class="legend-item">
-          <input type="checkbox" class="channel-toggle" data-index="${i}" checked />
-          <span class="legend-dot" style="background:${ch.color}"></span>${escapeHtml(ch.name)}
-        </label>
-      `).join("")}
+  return `<section class="system">
+    <div id="gateway">${gatewayStats()}</div>
+    <div class="actions">
+      <button type="button" data-action="system-restart" ${state.nodes.system?"":"disabled"}>重启网关</button>
+      <button type="button" data-action="system-fwupdate" ${state.nodes.system?"":"disabled"}>升级固件</button>
     </div>
-  `;
+  </section>`;
 }
 
-function renderRawView() {
-  const lines = state.rawLines.slice(-50);
-  return `<div class="raw-console">${lines.map((l) => `<div class="raw-line">${l}</div>`).join("") || '<div class="raw-line subtle">等待数据...</div>'}</div>`;
+function gatewayStats() {
+  const s = state.nodes.system;
+  if (!s) return "<span>尚未收到网关状态</span>";
+  const seconds = s.uptime_s;
+  const uptime = Number.isFinite(seconds) ? [Math.floor(seconds/3600), Math.floor(seconds/60)%60, Math.floor(seconds)%60]
+    .map(x=>String(x).padStart(2,"0")).join(":") : "—";
+  return `<span>${escapeHtml(s.network_type || "网络")} <b>${numberText(s.signal_dbm)} dBm</b></span>
+    <span>运行 <b>${uptime}</b></span>
+    <span>CPU <b>${numberText(s.cpu_pct)} %</b></span>
+    <span>内存 <b>${numberText(s.mem_mb)} MB</b></span>`;
 }
 
-function initChart() {
-  destroyChart();
-  const canvas = document.querySelector("#waveChart");
+function currentSeries() {
+  return state.selectedNode === "mppt" ? series.mppt : series.channels;
+}
+
+function renderChartPanel() {
+  const source = state.selectedNode === "mppt" ? "光伏" : "通道 " + state.selectedNode.at(-1).toUpperCase() + " ";
+  const wave = state.chartMode === "wave";
+  const data = state.nodeSeries[state.selectedNode];
+  const head = wave ? "趋势" : "读数";
+  return `<section class="chart">
+    <div class="chart-bar">
+      <h2>${source}${head}${data.length && !state.nodes[state.selectedNode] ? '<small id="history"> · 历史</small>' : ""}</h2>
+      <div role="group" class="switch" aria-label="数据视图">
+        <button type="button" data-action="chart-mode" data-mode="wave" aria-pressed="${wave}">曲线</button>
+        <button type="button" data-action="chart-mode" data-mode="raw" aria-pressed="${!wave}">原始数据</button>
+      </div>
+    </div>
+    ${wave ? `<div class="chart-tools">
+      <div role="group" class="unit-picker" aria-label="测量项">
+        ${Object.entries(units).map(([unit,name])=>`<button type="button" data-action="chart-unit" data-unit="${unit}"
+          aria-pressed="${state.unit===unit}">${name}</button>`).join("")}
+      </div>
+      <div class="traces">
+        ${currentSeries().filter(c=>c[2]===state.unit).map(([key,name,unit,color])=>
+          `<label style="--trace:${color}"><input type="checkbox" checked value="${key}">${name} / ${unit}</label>`).join("")}
+      </div>
+    </div>
+    <div class="plot">
+      <canvas id="waveChart" aria-label="${source}${units[state.unit]}趋势" role="img"></canvas>
+      <p class="empty" hidden></p>
+    </div>` : `<div class="raw">${renderRawView(data)}</div>`}
+  </section>`;
+}
+
+function refreshChartPanel() {
+  document.querySelector(".chart").outerHTML = renderChartPanel();
+  drawWave();
+}
+
+function renderRawView(data) {
+  const cfg = currentSeries();
+  return `<table>
+    <thead><tr><th>接收时间</th>${cfg.map(([,name,unit])=>`<th>${name} / ${unit}</th>`).join("")}</tr></thead>
+    <tbody>${data.slice(-50).reverse().map(row=>`<tr><td>${formatTime.format(row.receivedAt)}</td>
+      ${cfg.map(([key,,,,places])=>`<td>${numberText(row[key],places)}</td>`).join("")}</tr>`).join("")}</tbody>
+    </table>${data.length ? "" : '<p class="empty">暂未收到读数</p>'}`;
+}
+
+// One physical dimension per chart. Missing measurements break the line.
+function drawWave() {
+  const canvas = document.getElementById("waveChart");
   if (!canvas) return;
+  const checked = Array.from(view.querySelectorAll(".traces input:checked"), el=>el.value);
+  const traces = currentSeries().filter(([key])=>checked.includes(key));
+  const rows = state.nodeSeries[state.selectedNode].slice(-state.sampleCount);
+  let min = Infinity, max = -Infinity;
+  for (const row of rows) for (const [key] of traces) {
+    if (!Number.isFinite(row[key])) continue;
+    min = Math.min(row[key], min);
+    max = Math.max(row[key], max);
+  }
+
+  const empty = canvas.nextElementSibling;
+  empty.hidden = Number.isFinite(min);
+  canvas.hidden = !empty.hidden;
+  if (!empty.hidden) {
+    empty.textContent = !traces.length ? "勾选一条曲线" : "尚无" + units[state.unit] + "读数";
+    return;
+  }
+
+  const w = canvas.clientWidth, h = canvas.clientHeight;
   const ctx = canvas.getContext("2d");
-  const chs = state.channels.length ? state.channels : defaultChannels();
-  const n = state.sampleCount;
-  const labels = []; for (let i = -n; i < 0; i++) labels.push(i);
-
-  const datasets = chs.map((ch) => ({
-    label: ch.name,
-    data: ch.data.length ? ch.data.slice(-n) : new Array(n).fill(null),
-    borderColor: ch.color, backgroundColor: ch.color + "22",
-    borderWidth: 1.5, borderDash: ch.dash || [],
-    pointRadius: 0, fill: false, tension: 0.1,
-  }));
-
-  chart = new Chart(ctx, {
-    type: "line", data: { labels, datasets },
-    options: {
-      responsive: true, maintainAspectRatio: false, animation: false,
-      scales: { x: { display: true }, y: { display: true, beginAtZero: false } },
-      plugins: { legend: { display: false } },
-    },
-  });
-
-  document.querySelectorAll(".channel-toggle").forEach((cb) => {
-    cb.addEventListener("change", () => {
-      const i = Number(cb.dataset.index);
-      if (chart?.data.datasets[i]) { chart.data.datasets[i].hidden = !cb.checked; chart.update(); }
-    });
-  });
-}
-
-function destroyChart() {
-  if (chart) { chart.destroy(); chart = null; }
-  if (chartTimer) { cancelAnimationFrame(chartTimer); chartTimer = null; }
-}
-
-function updateChart() {
-  if (!chart || state.chartMode !== "wave") return;
-  const chs = state.channels;
-  for (let i = 0; i < chs.length; i++) {
-    const ds = chart.data.datasets[i];
-    if (!ds) continue;
-    ds.data = chs[i].data.slice(-state.sampleCount);
+  canvas.width = w * devicePixelRatio;
+  canvas.height = h * devicePixelRatio;
+  ctx.scale(devicePixelRatio,devicePixelRatio);
+  ctx.font = '12px system-ui, sans-serif';
+  ctx.textBaseline = "middle";
+  ctx.fillStyle = "#52677b";
+  const pad = (max-min)*.1 || Math.max(.1, Math.abs(min)*.05);
+  min -= pad; max += pad;
+  const digits = max-min < 1 ? 3 : max-min < 10 ? 2 : 1;
+  const left = Math.max(ctx.measureText(min.toFixed(digits)).width, ctx.measureText(max.toFixed(digits)).width) + 10;
+  const top = 10, bottom = h-27, right = w-10;
+  const first = rows[0].receivedAt, last = rows.at(-1).receivedAt;
+  const x = t => last === first ? (left+right)/2 : left + (t-first)/(last-first)*(right-left);
+  const y = v => top + (max-v)/(max-min)*(bottom-top);
+  ctx.strokeStyle = "#e3e9ee";
+  ctx.textAlign = "right";
+  for (let i=0; i<=4; i++) {
+    const value = min + (max-min)*i/4;
+    ctx.fillText(value.toFixed(digits),left-10,y(value));
+    ctx.beginPath(); ctx.moveTo(left,y(value)); ctx.lineTo(right,y(value)); ctx.stroke();
   }
-  chart.update();
-}
-
-// ============================================================
-//  Data sources
-// ============================================================
-
-function createSimulationSource() {
-  let running = false, timer = null, cb = null, t = 0;
-
-  function tickMPPT() {
-    const sv = 18.2 + 1.4 * Math.sin(t * 0.01) + (Math.random() - 0.5) * 0.3;
-    const si = Math.max(0.1, 1.4 + 1.1 * Math.sin(t * 0.008) + (Math.random() - 0.5) * 0.2);
-    const sp = sv * si;
-    const soc = Math.min(100, Math.max(0, 72 + 5 * Math.sin(t * 0.002)));
-    const bv = 12.0 + soc * 0.048 + Math.sin(t * 0.003) * 0.08;
-    const bi = Math.max(0.1, (sp * 0.92) / bv);
-    const bp = bv * bi;
-    const eff = sp > 0 ? Math.min(98, (bp / sp) * 100) : 0;
-    return {
-      solar_voltage: sv, solar_current: si, solar_power: sp,
-      battery_voltage: bv, battery_current: bi, battery_power: bp,
-      battery_soc: soc, battery_temp: 28 + Math.sin(t * 0.002) * 2 + (Math.random() - 0.5) * 0.8,
-      charge_mode: t % 100 < 95 ? "MPPT" : "FLOAT",
-      pwm_duty: Math.min(255, Math.round(eff * 2.55)),
-      efficiency: eff, error_code: 0,
-    };
+  ctx.textAlign = "left";
+  ctx.fillText(formatTime.format(first),left,h-9);
+  if (formatTime.format(last)!==formatTime.format(first)) {
+    ctx.textAlign = "right";
+    ctx.fillText(formatTime.format(last),right,h-9);
   }
-
-  function tickChannel(enabled, baseV, label, type = "dc_supply", limitA = 1.0) {
-    if (!enabled) return { letter:"", enabled:false, label, type, set_voltage:baseV, set_current:limitA, current_limit:limitA, actual_voltage:0, actual_current:0, actual_power:0, temperature:0, error_code:0 };
-    const av = baseV + (Math.random() - 0.5) * 0.2;
-    const ac = type === "ac_switch" ? 0.45 + Math.random() * 0.25 : Math.min(limitA, 0.4 + Math.random() * limitA);
-    return {
-      letter:"", enabled:true, label, type, set_voltage: baseV, set_current: limitA, current_limit: limitA,
-      actual_voltage: av, actual_current: ac, actual_power: av * ac,
-      temperature: 35 + (Math.random() - 0.5) * 10, error_code: 0,
-    };
+  for (const [key,,,color] of traces) {
+    ctx.strokeStyle = ctx.fillStyle = color;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    let previous;
+    for (const row of rows) {
+      if (!Number.isFinite(row[key])) {previous = null; continue;}
+      const px=x(row.receivedAt), py=y(row[key]);
+      if (previous && !row.resumed) ctx.lineTo(px,py);
+      else {ctx.moveTo(px,py);ctx.fillRect(px-1.5,py-1.5,3,3);}
+      previous = row;
+    }
+    ctx.stroke();
+    if (previous) {
+      ctx.beginPath();
+      ctx.arc(x(previous.receivedAt),y(previous[key]),3,0,Math.PI*2);
+      ctx.fill();
+    }
   }
-
-  return {
-    start() { running = true; t = 0; this._tick(); },
-    stop() { running = false; if (timer) clearTimeout(timer); timer = null; },
-    onData(fn) { cb = fn; },
-    sendCommand(node, cmd) { console.log("[SIM] CMD →", node, cmd); return true; },
-    _tick() {
-      if (!running) return;
-      t++;
-      const frame = {
-        mppt: tickMPPT(),
-        channel_a: tickChannel(t % 30 > 15, 12, "直流电源A", "dc_supply", 1.8),
-        channel_b: tickChannel(t % 50 > 30, 24, "直流电源B", "dc_supply", 0.9),
-        channel_c: tickChannel(t % 40 > 10, 220, "交流输出", "ac_switch"),
-        system: {
-          cpu_pct: 20 + Math.random() * 15,
-          mem_mb: Math.round(80 + Math.random() * 30),
-          disk_mb: Math.round(400 + Math.random() * 50),
-          signal_dbm: Math.round(-70 + Math.random() * 15),
-          network_type: "LTE",
-          uptime_s: t * 10,
-        },
-        voice: null,
-        aggregate: null,
-      };
-      if (cb) cb(frame);
-      timer = setTimeout(() => this._tick(), Math.max(50, 1000 / (state.sampleCount / 10)));
-    },
-  };
-}
-
-function createDataSource() {
-  if (state.sourceMode === "mqtt") {
-    return createMQTTSource();
-  }
-  return createSimulationSource();
 }
 
 function startDefaultDeviceConnection() {
-  if (dataSource) dataSource.stop();
-  dataSource = createDataSource();
-  dataSource.onData(onDeviceData);
-  if (dataSource.onStatus) dataSource.onStatus(onMqttStatus);
-  state.streaming = DASHBOARD_RUNTIME_DEFAULTS.autoRecord;
-  state.nodeSeries = { mppt:[], channel_a:[], channel_b:[], channel_c:[] };
-  state.channels = defaultChannels();
-  state.rawLines = [];
-  if (state.sourceMode === "mqtt") {
-    state.deviceConnected = false;
-    dataSource.start(state.mqtt.deviceId);
+  dataSource?.stop();
+  const source = createMQTTSource(mqtt);
+  dataSource = source;
+  state.nodes = {};
+  state.nodeSeries = {mppt:[],channel_a:[],channel_b:[],channel_c:[]};
+  source.onData((frame,node) => {
+    if (source===dataSource) onDeviceData(frame,node);
+  });
+  source.onStatus(event => {
+    if (source!==dataSource) return;
+    state.mqttStatus = event.state;
+    const wasReading = Object.keys(state.nodes).length > 0;
+    if (event.state !== "connected") state.nodes = {};
+    if (state.view !== "settings" && wasReading && event.state !== "connected") render();
+    else {
+      const status = view.querySelector(".connection");
+      status.textContent = connectionText();
+      status.dataset.state = state.mqttStatus;
+    }
+  });
+  source.start(state.mqtt.deviceId);
+}
+
+function onDeviceData(frame, node) {
+  if (state.mqttStatus !== "connected" || node === "voice") return;
+  const previous = state.nodes[node];
+  const row = {...frame[node], receivedAt:Date.now(), resumed:!previous};
+  state.nodes[node] = row;
+  if (DASHBOARD_RUNTIME_DEFAULTS.autoRecord && node !== "system") {
+    const data = state.nodeSeries[node];
+    data.push(row);
+    if (data.length > state.sampleCount) data.splice(0,data.length-state.sampleCount);
+  }
+  if (state.view === "settings") return;
+  if (node === "system") {
+    document.getElementById("gateway").innerHTML = gatewayStats();
+    view.querySelectorAll(".system button").forEach(button => button.disabled = false);
+    return;
+  }
+  const dot = view.querySelector(`[data-node="${node}"] .indicator`);
+  if (dot) dot.dataset.enabled = row.enabled;
+  if (node !== state.selectedNode) return;
+  if (!previous) document.getElementById("history")?.remove();
+  if (node === "mppt") {
+    document.getElementById("solarMeasurements").innerHTML = renderNodeCardMPPT();
+    document.getElementById("solarControls").innerHTML = solarControls();
   } else {
-    state.deviceConnected = true;
-    dataSource.start();
-  }
-  render();
-}
-
-function onMqttStatus(event) {
-  state.mqttStatus = { state: event.state, detail: event.detail || "" };
-  if (state.sourceMode === "mqtt") {
-    if (event.state === "connected") state.deviceConnected = true;
-    if (event.state === "error" || event.state === "disconnected" || event.state === "offline") {
-      state.deviceConnected = false;
-    }
-    render();
-  }
-  if (event.state === "disconnected" && !state.deviceConnected) {
-    state.mqttStatus = { state:"idle", detail:"" };
-  }
-}
-
-// ---- 统一数据回调 -----------------------------------------------------------
-
-function onDeviceData(frame) {
-  const before = {
-    channel_a: { ...state.channel_a },
-    channel_b: { ...state.channel_b },
-    channel_c: { ...state.channel_c },
-  };
-
-  // Update multi-channel state
-  if (frame.mppt)      state.mppt      = { ...state.mppt, ...frame.mppt };
-  if (frame.channel_a) state.channel_a = { ...state.channel_a, ...frame.channel_a, letter:"a" };
-  if (frame.channel_b) state.channel_b = { ...state.channel_b, ...frame.channel_b, letter:"b" };
-  if (frame.channel_c) state.channel_c = { ...state.channel_c, ...frame.channel_c, letter:"c" };
-  if (frame.system)    state.system    = { ...state.system, ...frame.system };
-  if (frame.voice)     state.voice     = frame.voice;
-
-  const needsRerender =
-    (frame.channel_a && hasChannelStructureChange(before.channel_a, state.channel_a)) ||
-    (frame.channel_b && hasChannelStructureChange(before.channel_b, state.channel_b)) ||
-    (frame.channel_c && hasChannelStructureChange(before.channel_c, state.channel_c));
-  if (needsRerender && state.view === "dashboard") dashboardRenderPending = true;
-
-  if (state.streaming) {
-    // Push to per-node time series
-    for (const node of ["mppt","channel_a","channel_b","channel_c"]) {
-      const f = frame[node];
-      if (!f) continue;
-      state.nodeSeries[node].push({ ...f });
-      if (state.nodeSeries[node].length > state.sampleCount * 2) {
-        state.nodeSeries[node] = state.nodeSeries[node].slice(-state.sampleCount);
+    document.getElementById("outputMeasurements").innerHTML = outputMeasurements();
+    if (!previous || isAC(row)!==isAC(previous) || previous.enabled!==row.enabled) {
+      document.getElementById("controls").innerHTML = outputControls();
+    } else if (!isAC(row)) {
+      for (const kind of ["voltage","current"]) {
+        const input = document.getElementById(kind + "_" + row.letter);
+        if (!input.dataset.edited && input !== document.activeElement) {
+          const value = row["set_"+kind];
+          input.value = Number.isFinite(value) ? value : "";
+          input.closest(".adjust").querySelector("[data-channel]").disabled = true;
+        }
       }
     }
-
-    // Rebuild chart channels from selected node's series
-    rebuildChannels();
-
-    // Raw log line
-    const series = state.nodeSeries[state.selectedNode];
-    if (series.length) {
-      const last = series[series.length - 1];
-      const cfg = nodeSeriesConfig(state.selectedNode);
-      const rawHtml = cfg.map((c, i) =>
-        `<span style="color:${c.color}">${c.name}:${Number(last[c.key]??0).toFixed(2)}${c.unit}</span>`
-      ).join(" ");
-      state.rawLines.push(rawHtml);
-      if (state.rawLines.length > 200) state.rawLines = state.rawLines.slice(-100);
-    }
   }
-
-  // Throttled chart + UI update
-  if (!chartTimer) {
-    chartTimer = requestAnimationFrame(() => {
-      chartTimer = null;
-      if (dashboardRenderPending && state.view === "dashboard") {
-        dashboardRenderPending = false;
-        render();
-      }
-      if (state.streaming) updateChart();
-      updateLiveDisplays();
-    });
-  }
+  if (!pendingPaint) pendingPaint = requestAnimationFrame(() => {
+    pendingPaint = null;
+    if (state.view === "settings") return;
+    if (state.chartMode === "wave") drawWave();
+    else view.querySelector(".raw").innerHTML = renderRawView(state.nodeSeries[state.selectedNode]);
+  });
 }
 
-function updateLiveDisplays() {
-  const m = state.mppt;
-
-  // MPPT card — 用 innerHTML 写入带 <small> 的复合值
-  updateElHtml("#live-mppt-sv", `${m.solar_voltage.toFixed(1)}<small>V</small> ${m.solar_current.toFixed(2)}<small>A</small>`);
-  updateElHtml("#live-mppt-sp", `${m.solar_power.toFixed(1)}<small>W</small>`);
-  updateElHtml("#live-mppt-bv", `${m.battery_voltage.toFixed(1)}<small>V</small> ${m.battery_current.toFixed(2)}<small>A</small>`);
-  updateElHtml("#live-mppt-bp", `${m.battery_power.toFixed(1)}<small>W</small>`);
-  updateElText("#live-mppt-soc", `SOC ${m.battery_soc.toFixed(0)}%`);
-  updateElText("#live-mppt-eff", m.efficiency.toFixed(1));
-  updateElText("#live-mppt-temp", m.battery_temp.toFixed(1));
-
-  // SOC bar fill
-  const socFill = document.querySelector("#live-mppt-soc-fill");
-  if (socFill) {
-    const soc = Math.min(100, Math.max(0, m.battery_soc || 0));
-    socFill.style.width = soc + "%";
-    const socColor = soc > 60 ? "var(--good)" : soc > 20 ? "#d97706" : "var(--danger)";
-    socFill.style.background = socColor;
-  }
-
-  // Channel cards — only update if streaming (elements exist from render)
-  for (const l of ["a","b","c"]) {
-    const ch = state[`channel_${l}`];
-    if (!ch || !ch.enabled) continue;
-    updateElHtml(`#live-ch${l}-v`, `${ch.actual_voltage.toFixed(2)}<small>V</small>`);
-    updateElHtml(`#live-ch${l}-c`, `${ch.actual_current.toFixed(3)}<small>A</small>`);
-    updateElHtml(`#live-ch${l}-p`, `${ch.actual_power.toFixed(2)}<small>W</small>`);
-    updateElText(`#live-ch${l}-temp`, ch.temperature.toFixed(1));
-  }
+function sendDeviceCommand(node, command) {
+  const sent = state.nodes[node] && state.mqttStatus === "connected" && dataSource.sendCommand(node,command);
+  showToast(sent ? "请求已发出，等设备回传" : "未发送，请检查网关连接");
+  return sent;
 }
-
-function updateElHtml(sel, html) { const el = document.querySelector(sel); if (el) el.innerHTML = html; }
-
-function updateElText(sel, text) { const el = document.querySelector(sel); if (el) el.textContent = text; }
-
-// ---- 通道命令 ---------------------------------------------------------------
-
-function sendChannelToggle(letter) {
-  const ch = state[`channel_${letter}`];
-  if (!ch) return;
-  const node = `channel_${letter}`;
-  const nextEnabled = !ch.enabled;
-  const cmd = { cmd: "set_enabled", value: nextEnabled };
-  if (!sendDeviceCommand(node, cmd)) return;
-  ch.enabled = nextEnabled;
-  render();
-  showToast(`通道 ${letter.toUpperCase()}: ${nextEnabled ? "开启" : "关闭"}`);
-}
-
-function sendChannelSetVoltage(letter) {
-  const input = document.querySelector(`#voltage_${letter}`);
-  if (!input) return;
-  const value = Number(input.value);
-  const max = letter === "b" ? 60 : 30;
-  if (isNaN(value) || value < 0 || value > max) { showToast(`电压范围 0-${max}V`); return; }
-  const node = `channel_${letter}`;
-  const cmd = { cmd: "set_voltage", value };
-  if (!sendDeviceCommand(node, cmd)) return;
-  state[`channel_${letter}`].set_voltage = value;
-  render();
-  showToast(`通道 ${letter.toUpperCase()}: 设定 ${value.toFixed(1)}V`);
-}
-
-function sendChannelSetCurrent(letter) {
-  const input = document.querySelector(`#current_${letter}`);
-  if (!input) return;
-  const value = Number(input.value);
-  const max = letter === "b" ? 3 : 5;
-  if (isNaN(value) || value < 0 || value > max) { showToast(`限流范围 0-${max}A`); return; }
-  const node = `channel_${letter}`;
-  const cmd = { cmd: "set_current", value };
-  if (!sendDeviceCommand(node, cmd)) return;
-  state[`channel_${letter}`].set_current = value;
-  state[`channel_${letter}`].current_limit = value;
-  render();
-  showToast(`通道 ${letter.toUpperCase()}: 限流 ${value.toFixed(1)}A`);
-}
-
-function sendMpptSetMode(mode) {
-  if (!sendDeviceCommand("mppt", { cmd: "set_charge_mode", value: mode })) return;
-  showToast(`MPPT 模式: ${mode}`);
-}
-
-function sendDeviceCommand(node, cmd) {
-  if (!dataSource) {
-    showToast("MQTT 正在自动连接，请稍后重试");
-    return false;
-  }
-  const sent = dataSource.sendCommand(node, cmd);
-  if (!sent) {
-    showToast("MQTT 未就绪，请检查密码或等待自动重连");
-    return false;
-  }
-  return true;
-}
-
-// ---- MQTT 配置保存 ----------------------------------------------------------
 
 function saveMqttConfigToState() {
-  state.mqtt.brokerUrl = document.querySelector("#mqttBroker")?.value.trim() || state.mqtt.brokerUrl;
-  state.mqtt.deviceId   = document.querySelector("#mqttDeviceId")?.value.trim() || "";
-  state.mqtt.username   = document.querySelector("#mqttUsername")?.value.trim() || "";
-  state.mqtt.password   = document.querySelector("#mqttPassword")?.value || "";
+  const form = document.getElementById("mqttConfig");
+  if (!form.reportValidity()) return;
+  const url = form.elements.mqttBroker.value.trim();
+  if (!/^wss?:\/\//i.test(url)) {showToast("服务器地址需以 ws:// 或 wss:// 开头");return;}
+  if (location.protocol === "https:" && !/^wss:/i.test(url)) {showToast("当前页面需要 wss:// 地址");return;}
+  state.mqtt = normalizeMqttConfig({
+    brokerUrl:url,
+    deviceId:form.elements.mqttDeviceId.value.trim(),
+    username:form.elements.mqttUsername.value.trim(),
+    password:form.elements.mqttPassword.value
+  });
   saveMqttConfig(state.mqtt);
-  showToast("MQTT 配置已保存");
-  if (state.sourceMode === "mqtt") startDefaultDeviceConnection();
+  startDefaultDeviceConnection();
+  showToast("网关配置已保存");
 }
-
-// ============================================================
-//  DATA tab
-// ============================================================
-
-function renderData() {
-  if (state.selectedNode !== "mppt") {
-    state.selectedNode = "mppt";
-    rebuildChannels();
-  }
-  view.innerHTML = `
-    <div class="dashboard-grid">
-      <div class="dash-left">
-        ${renderDeviceBar()}
-        ${renderNodeCardMPPT()}
-        ${renderSystemBar()}
-      </div>
-      <div class="dash-right">
-        ${renderChartPanel(["mppt"])}
-      </div>
-    </div>
-  `;
-  if (state.chartMode === "wave" && state.streaming) initChart();
-}
-
-// ============================================================
-//  SETTINGS
-// ============================================================
 
 function renderSettings() {
-  view.innerHTML = `
-    <section class="panel"><a href="./ra6w1.html">RA6W1 开发板监测与 Wi-Fi 配网 ↗</a></section>
-    ${renderDeviceConfigPanel()}
-    ${renderAccountHero()}
-    ${renderAccountPanel()}
-    ${renderProfileForm()}
-    ${renderVersionPanel()}
-  `;
-}
-
-function renderDeviceConfigPanel() {
-  const status = state.sourceMode === "mqtt"
-    ? (state.deviceConnected ? "MQTT 已连接" : `MQTT ${state.mqttStatus.detail || "连接中"}`)
-    : "模拟数据运行中";
-
-  return `
-    <section class="panel">
-      <h2>设备连接</h2>
-      <div class="source-tabs">
-        <button class="tab-pill ${state.sourceMode==='sim'?'active':''}" type="button" data-action="source-mode" data-mode="sim">模拟数据</button>
-        <button class="tab-pill ${state.sourceMode==='mqtt'?'active':''}" type="button" data-action="source-mode" data-mode="mqtt">MQTT 网关</button>
-      </div>
-      ${state.sourceMode === "mqtt" ? renderMqttConfig() : renderSimInfo()}
-      <div class="field" style="margin-top:8px;">
-        <label for="sampleCount">图表采样数 (300–10000)</label>
-        <input id="sampleCount" type="number" value="${state.sampleCount}" min="300" max="10000" step="100" />
-      </div>
-      <p class="subtle">${escapeHtml(status)}，页面会自动连接并持续刷新图表。</p>
-    </section>
-  `;
-}
-
-function renderSimInfo() {
-  return `<div class="sim-notice"><p class="subtle">使用本地模拟数据源。模拟 4 节点（MPPT + 3 通道）真实波形。</p></div>`;
-}
-
-function renderMqttConfig() {
   const m = state.mqtt;
-  const ms = state.mqttStatus;
-  let statusBadge = "";
-  if (ms.state === "connected") statusBadge = '<span class="mqtt-badge good">● 已连接</span>';
-  else if (ms.state === "connecting" || ms.state === "reconnecting") statusBadge = '<span class="mqtt-badge warn">◉ ' + escapeHtml(ms.detail || "连接中") + '</span>';
-  else if (ms.state === "error") statusBadge = '<span class="mqtt-badge danger">✕ ' + escapeHtml(ms.detail || "错误") + '</span>';
-  else if (ms.state === "offline") statusBadge = '<span class="mqtt-badge warn">○ 离线</span>';
-
-  return `
-    <div class="form-grid mqtt-config">
-      <div class="field">
-        <label for="mqttBroker">Broker 地址 (WS/WSS)</label>
-        <input id="mqttBroker" type="text" value="${escapeHtml(m.brokerUrl)}" placeholder="ws://192.168.137.1:8083/mqtt" ${state.deviceConnected?"disabled":""} />
+  view.innerHTML = `<h1 class="heading">设置</h1>
+    <div class="settings">
+      <section class="config">
+        <div class="row"><h2>MQTT 网关</h2>${connectionStatus()}</div>
+        <form id="mqttConfig">
+          <label>服务器地址<input id="mqttBroker" type="url" required spellcheck="false" autocomplete="off" value="${escapeHtml(m.brokerUrl)}"></label>
+          <label>设备 ID<input id="mqttDeviceId" required pattern=".*\\S.*" spellcheck="false" autocomplete="off" value="${escapeHtml(m.deviceId)}"></label>
+          <div class="field-pair">
+            <label>用户名<input id="mqttUsername" type="text" autocomplete="username" value="${escapeHtml(m.username)}"></label>
+            <label>密码<input id="mqttPassword" type="password" autocomplete="current-password"></label>
+          </div>
+          <div class="form-actions"><button class="primary" type="button" data-action="mqtt-save">保存并连接</button></div>
+        </form>
+        <label class="sample-setting">曲线采样点数<input id="sampleCount" type="number" value="${state.sampleCount}" min="300" max="10000" step="100"></label>
+      </section>
+      <div class="settings-side">
+        <section id="account">${renderAccount()}</section>
+        <section class="settings-links">
+          <a class="row" href="./ra6w1.html">RA6W1 电源控制台<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></a>
+          <a class="row" href="./setup.html">Wi-Fi 配网<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></a>
+          <div id="version" class="row">${renderVersionPanel()}</div>
+        </section>
       </div>
-      <div class="field">
-        <label for="mqttDeviceId">设备 ID</label>
-        <input id="mqttDeviceId" type="text" value="${escapeHtml(m.deviceId)}" placeholder="rk3506" ${state.deviceConnected?"disabled":""} />
-      </div>
-      <div class="field-row">
-        <div class="field">
-          <label for="mqttUsername">用户名</label>
-          <input id="mqttUsername" type="text" value="${escapeHtml(m.username)}" ${state.deviceConnected?"disabled":""} />
-        </div>
-        <div class="field">
-          <label for="mqttPassword">密码</label>
-          <input id="mqttPassword" type="password" value="${escapeHtml(m.password)}" ${state.deviceConnected?"disabled":""} />
-        </div>
-      </div>
-      <div class="mqtt-topics">
-        <div><strong>订阅</strong> <code>energy/${escapeHtml(m.deviceId||"{id}")}/mppt/telemetry</code> <code>channel/+/telemetry</code> …</div>
-        ${statusBadge ? `<div class="mqtt-status-row">${statusBadge}</div>` : ""}
-      </div>
-      <div class="actions">
-        <button class="button small-button" type="button" data-action="mqtt-save" ${state.deviceConnected?"disabled":""}>保存配置</button>
-      </div>
-    </div>
-  `;
+    </div>`;
+  document.getElementById("mqttPassword").value = m.password;
+  document.getElementById("mqttConfig").onsubmit = event => {event.preventDefault();saveMqttConfigToState();};
 }
 
-// ============================================================
-//  Account / Profile / Version
-// ============================================================
+function renderAccount() {
+  if (!state.cloudConfigured) return "<h2>云端账号</h2><p>尚未配置云端连接</p>";
+  if (!state.cloudReady) return "<h2>云端账号</h2><p>正在读取账号…</p>";
+  if (!state.cloudUser) return `
+    <h2>云端账号</h2>
+    <p>登录绑定开发板的账号，查看 RA6W1 实时读数。</p>
+    <button class="login" type="button" data-action="sign-in-provider" data-provider="github">使用 GitHub 登录</button>`;
 
-function renderAccountHero() {
-  const label = state.cloudUser
-    ? (state.cloudProfile?.display_name || state.cloudProfile?.username || state.cloudUser.email || "已登录")
-    : "本地模式";
-  const subtitle = state.cloudUser ? state.cloudUser.email || "账号已连接" : state.cloudConfigured ? "登录后可同步能耗数据" : "当前为本地模式，数据保存在本机";
-  const badge = state.cloudUser ? "已登录" : state.cloudConfigured ? "可登录" : "本地";
-  return `
-    <section class="panel account-hero">
-      <div class="account-main">
-        <div class="account-avatar">${escapeHtml(getAvatarText(label))}</div>
-        <div><h2>${escapeHtml(label)}</h2><p class="subtle">${escapeHtml(subtitle)}</p></div>
-      </div>
-      <span class="type-pill ${state.cloudUser?"good":""}">${escapeHtml(badge)}</span>
-    </section>
-  `;
-}
-
-function renderAccountPanel() {
-  if (!state.cloudConfigured) {
-    return `<section class="panel"><h2>账号</h2><div class="setting-list"><div class="setting-row"><div><strong>本地模式</strong><p class="subtle">云端尚未配置。</p></div></div></div></section>`;
-  }
-  if (!state.cloudUser) {
-    return `<section class="panel form-grid"><h2>登录</h2><p class="subtle">使用 GitHub 账号登录后可同步能耗数据到云端。</p><div class="actions"><button class="button" type="button" data-action="sign-in-provider" data-provider="github">使用 GitHub 登录</button></div></section>`;
-  }
-  return `
-    <section class="panel"><h2>账号</h2><div class="setting-list">
-      <div class="setting-row"><div><strong>邮箱</strong><p class="subtle">${escapeHtml(state.cloudUser.email || state.cloudUser.id)}</p></div></div>
-      <div class="setting-row"><div><strong>云端接口版本</strong><p class="subtle">${CLOUD_API_VERSION}</p></div><button class="danger-button" type="button" data-action="sign-out">退出登录</button></div>
-    </div></section>
-  `;
-}
-
-function renderProfileForm() {
-  if (!state.cloudConfigured || !state.cloudUser) return "";
   const p = state.cloudProfile || {};
-  return `
-    <section class="panel form-grid"><h2>个人资料</h2>
-      <div class="field"><label for="profileUsername">用户名</label><input id="profileUsername" type="text" value="${escapeHtml(p.username||"")}" /></div>
-      <div class="field"><label for="profileDisplay">昵称</label><input id="profileDisplay" type="text" value="${escapeHtml(p.display_name||"")}" /></div>
-      <div class="field"><label for="profileBio">简介</label><input id="profileBio" type="text" value="${escapeHtml(p.bio||"")}" /></div>
-      <div class="actions"><button class="button" type="button" data-action="save-profile">保存</button></div>
-    </section>
-  `;
+  const name = p.display_name || p.username || state.cloudUser.email || "云端账号";
+  return `<div class="row">
+      <div class="profile">
+        <b class="avatar">${escapeHtml(getAvatarText(name))}</b>
+        <div><h2>${escapeHtml(name)}</h2>${state.cloudUser.email && name!==state.cloudUser.email ? `<small>${escapeHtml(state.cloudUser.email)}</small>` : ""}</div>
+      </div>
+      <button type="button" class="logout" data-action="sign-out">退出登录</button>
+    </div>
+    <details>
+      <summary>编辑个人资料</summary>
+      <label>用户名<input id="profileUsername" type="text" value="${escapeHtml(p.username||"")}"></label>
+      <label>昵称<input id="profileDisplay" type="text" value="${escapeHtml(p.display_name||"")}"></label>
+      <label>简介<input id="profileBio" type="text" value="${escapeHtml(p.bio||"")}"></label>
+      <button class="primary" type="button" data-action="save-profile">保存资料</button>
+    </details>`;
 }
 
 function renderVersionPanel() {
   const v = state.appVersion;
-  return `
-    <section class="panel version-card"><div><span class="version-label">当前版本</span><strong>${escapeHtml(v.current||v.latest||"未知")}</strong><p class="subtle">${v.checking?"正在检查更新":v.updateAvailable?`发现新版本 ${v.latest}`:v.error?"版本检查失败":"已是最新版本"}</p></div>${v.updateAvailable?`<button class="button small-button" type="button" data-action="refresh-app">立即更新</button>`:""}</section>
-  `;
+  const label = v.checking ? "检查更新中" : v.error ? "无法检查更新" : escapeHtml(v.current || "—");
+  return `<span>应用版本</span>${v.updateAvailable?
+    `<button type="button" data-action="refresh-app">更新到 ${escapeHtml(v.latest)}</button>` :
+    `<span>${label}</span>`}`;
 }
-
-// ============================================================
-//  Auth / Version / SW
-// ============================================================
-
 async function signInProvider(provider) {
   try { cloud.signInWithOAuth(provider); } catch (e) { showToast(`登录失败：${e.message}`); }
 }
 async function signOutCloud() {
-  await cloud.signOut(); state.cloudUser = null; state.cloudProfile = null; showToast("已退出登录"); render();
+  await cloud.signOut(); state.cloudUser = null; state.cloudProfile = null; showToast("已退出登录"); document.getElementById("account").innerHTML=renderAccount();
 }
 async function saveProfile() {
   try {
@@ -979,7 +663,7 @@ async function saveProfile() {
     if (!u) throw new Error("用户名不能为空");
     if (!d) throw new Error("昵称不能为空");
     state.cloudProfile = await cloud.upsertProfile({ id:state.cloudUser.id, username:u, display_name:d, bio:cleanText(document.querySelector("#profileBio")?.value||"") });
-    showToast("个人资料已保存"); render();
+    showToast("个人资料已保存"); document.getElementById("account").innerHTML=renderAccount();
   } catch (e) { showToast(`保存失败：${e.message}`); }
 }
 
@@ -996,7 +680,7 @@ async function checkAppVersion() {
   } catch (e) { state.appVersion.error = e.message; }
   finally { state.appVersion.checking = false; rerenderVersion(); }
 }
-function rerenderVersion() { if (state.view === "settings") render(); }
+function rerenderVersion() { if (state.view === "settings") document.getElementById("version").innerHTML=renderVersionPanel(); }
 
 async function refreshAppAssets() {
   const latest = state.appVersion.latest;
@@ -1005,11 +689,11 @@ async function refreshAppAssets() {
     if ("serviceWorker" in navigator) { const regs = await navigator.serviceWorker.getRegistrations(); await Promise.all(regs.map((r) => r.unregister())); }
     if (latest) localStorage.setItem(APP_VERSION_KEY, latest);
     showToast("正在更新应用"); setTimeout(() => location.reload(), 300);
-  } catch (e) { showToast("更新失败"); }
+  } catch (e) { showToast(`未完成更新，${e.message}`); }
 }
 function registerServiceWorker() {
   if (!("serviceWorker" in navigator)) return;
-  navigator.serviceWorker.register("./sw.js").catch(() => {});
+  navigator.serviceWorker.register("./sw.js").catch(error => console.warn("无法启用离线缓存", error));
 }
 
 // ============================================================
@@ -1024,3 +708,6 @@ function showToast(msg) {
 function escapeHtml(v) { return String(v ?? "").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;"); }
 function getAvatarText(l) { const t = String(l||"").trim(); return t ? t.slice(0,1).toUpperCase() : "?"; }
 function cleanText(v) { return String(v||"").trim().replace(/\s+/g," "); }
+
+
+boot();

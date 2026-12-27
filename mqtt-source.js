@@ -13,7 +13,7 @@ const MQTT_CONFIG_KEY = "energy-dashboard-mqtt-config";
 function loadMqttConfig() {
   let cfg = {};
   try { cfg = JSON.parse(localStorage.getItem(MQTT_CONFIG_KEY) || "null") || {}; }
-  catch { cfg = {}; }
+  catch (error) { console.warn("无法读取 MQTT 配置", error); }
   return normalizeMqttConfig({
     brokerUrl: cfg.brokerUrl || localStorage.getItem("mqtt_broker") || DEFAULT_MQTT_CONFIG.brokerUrl,
     deviceId: cfg.deviceId || localStorage.getItem("mqtt_device_id") || DEFAULT_MQTT_CONFIG.deviceId,
@@ -22,80 +22,60 @@ function loadMqttConfig() {
   });
 }
 
-// ---- 空数据帧 ----------------------------------------------------------------
-
-function emptyMPPT() {
-  return {
-    solar_voltage: 0, solar_current: 0, solar_power: 0,
-    battery_voltage: 0, battery_current: 0, battery_power: 0,
-    battery_soc: 0, battery_temp: 0,
-    charge_mode: "OFF", pwm_duty: 0, efficiency: 0, error_code: 0,
-  };
-}
-
-function emptyChannel(letter) {
-  return {
-    letter, enabled: false,
-    label: `通道 ${letter.toUpperCase()}`,
-    set_voltage: 0,
-    set_current: 0,
-    current_limit: 0,
-    actual_voltage: 0, actual_current: 0, actual_power: 0,
-    temperature: 0, error_code: 0,
-  };
-}
-
 // ---- 字段标准化 ------------------------------------------------------------
 
 function normalizeMPPT(raw) {
   return {
-    solar_voltage:  raw.solar_voltage  ?? raw.solarVin   ?? raw.vin_solar  ?? 0,
-    solar_current:  raw.solar_current  ?? raw.solarIin   ?? raw.iin_solar  ?? 0,
-    solar_power:    raw.solar_power    ?? raw.solarPin   ?? raw.pin_solar  ?? 0,
-    battery_voltage:raw.battery_voltage?? raw.batteryVout ?? raw.vout       ?? 0,
-    battery_current:raw.battery_current?? raw.batteryIout ?? raw.iout       ?? 0,
-    battery_power:  raw.battery_power  ?? raw.batteryPout?? raw.pout        ?? 0,
-    battery_soc:    raw.battery_soc    ?? raw.soc        ?? raw.SOC        ?? raw.batterySOC ?? 0,
-    battery_temp:   raw.battery_temp   ?? raw.temp       ?? raw.TEMP       ?? 0,
-    charge_mode:    raw.charge_mode    ?? raw.mode       ?? raw.chargeMode ?? "OFF",
-    pwm_duty:       raw.pwm_duty       ?? raw.duty       ?? raw.PWM        ?? 0,
-    efficiency:     raw.efficiency     ?? raw.eff        ?? 0,
-    error_code:     raw.error_code     ?? raw.error      ?? 0,
+    solar_voltage:  raw.solar_voltage  ?? raw.solarVin   ?? raw.vin_solar  ?? null,
+    solar_current:  raw.solar_current  ?? raw.solarIin   ?? raw.iin_solar  ?? null,
+    solar_power:    raw.solar_power    ?? raw.solarPin   ?? raw.pin_solar  ?? null,
+    battery_voltage:raw.battery_voltage?? raw.batteryVout ?? raw.vout       ?? null,
+    battery_current:raw.battery_current?? raw.batteryIout ?? raw.iout       ?? null,
+    battery_power:  raw.battery_power  ?? raw.batteryPout?? raw.pout        ?? null,
+    battery_soc:    raw.battery_soc    ?? raw.soc        ?? raw.SOC        ?? raw.batterySOC ?? null,
+    battery_temp:   raw.battery_temp   ?? raw.temp       ?? raw.TEMP       ?? null,
+    charge_mode:    raw.charge_mode    ?? raw.mode       ?? raw.chargeMode ?? null,
+    pwm_duty:       raw.pwm_duty       ?? raw.duty       ?? raw.PWM        ?? null,
+    efficiency:     raw.efficiency     ?? raw.eff        ?? null,
+    error_code:     raw.error_code     ?? raw.error      ?? null,
     ts:             raw.ts ?? Date.now(),
   };
 }
 
 function normalizeChannel(raw) {
+  const enabled = raw.enabled ?? raw.state ?? raw.output;
   return {
-    enabled:        raw.enabled        ?? raw.state     ?? raw.output    ?? false,
+    enabled:        enabled === true || enabled === 1 ? true : enabled === false || enabled === 0 ? false : null,
+    type:           raw.type,
+    range:          raw.range,
     label:          raw.label          ?? raw.name      ?? "",
-    set_voltage:    raw.set_voltage    ?? raw.setV      ?? raw.target_voltage ?? 0,
-    set_current:    raw.set_current    ?? raw.current_limit ?? raw.setI ?? raw.target_current ?? 0,
-    current_limit:  raw.current_limit  ?? raw.set_current ?? raw.setI ?? raw.target_current ?? 0,
-    actual_voltage: raw.actual_voltage ?? raw.voltage   ?? raw.Vout      ?? raw.v ?? 0,
-    actual_current: raw.actual_current ?? raw.current   ?? raw.Iout      ?? raw.i ?? 0,
-    actual_power:   raw.actual_power   ?? raw.power     ?? raw.Pout      ?? 0,
-    temperature:    raw.temperature    ?? raw.temp      ?? 0,
-    error_code:     raw.error_code     ?? raw.error     ?? 0,
+    set_voltage:    raw.set_voltage    ?? raw.setV      ?? raw.target_voltage ?? null,
+    set_current:    raw.set_current    ?? raw.current_limit ?? raw.setI ?? raw.target_current ?? null,
+    current_limit:  raw.current_limit  ?? raw.set_current ?? raw.setI ?? raw.target_current ?? null,
+    actual_voltage: raw.actual_voltage ?? raw.voltage   ?? raw.Vout      ?? raw.v ?? null,
+    actual_current: raw.actual_current ?? raw.current   ?? raw.Iout      ?? raw.i ?? null,
+    actual_power:   raw.actual_power   ?? raw.power     ?? raw.Pout      ?? null,
+    temperature:    raw.temperature    ?? raw.temp      ?? null,
+    error_code:     raw.error_code     ?? raw.error     ?? null,
     ts:             raw.ts ?? Date.now(),
   };
 }
 
 function normalizeSystem(raw) {
   return {
-    cpu_pct:       raw.cpu_pct       ?? raw.cpu  ?? 0,
-    mem_mb:        raw.mem_mb        ?? raw.mem  ?? 0,
-    disk_mb:       raw.disk_mb       ?? raw.disk ?? 0,
-    signal_dbm:    raw.signal_dbm    ?? raw.signal ?? raw.rssi ?? 0,
-    network_type:  raw.network_type  ?? raw.net   ?? "LTE",
-    uptime_s:      raw.uptime_s      ?? raw.uptime ?? 0,
+    cpu_pct:       raw.cpu_pct       ?? raw.cpu  ?? null,
+    mem_mb:        raw.mem_mb        ?? raw.mem  ?? null,
+    disk_mb:       raw.disk_mb       ?? raw.disk ?? null,
+    signal_dbm:    raw.signal_dbm    ?? raw.signal ?? raw.rssi ?? null,
+    network_type:  raw.network_type  ?? raw.net   ?? null,
+    uptime_s:      raw.uptime_s      ?? raw.uptime ?? null,
     ts:            raw.ts ?? Date.now(),
   };
 }
 
 // ---- 主类 ------------------------------------------------------------------
 
-export function createMQTTSource() {
+export function createMQTTSource(mqtt = globalThis.mqtt) {
   let client = null;
   let deviceId = "";
   let prefix = MQTT_PREFIX;
@@ -107,11 +87,11 @@ export function createMQTTSource() {
   let onStatus = null;
 
   const cache = {
-    mppt: emptyMPPT(),
-    channel_a: emptyChannel("a"),
-    channel_b: emptyChannel("b"),
-    channel_c: emptyChannel("c"),
-    system: { cpu_pct: 0, mem_mb: 0, disk_mb: 0, signal_dbm: 0, network_type: "LTE", uptime_s: 0 },
+    mppt: {},
+    channel_a: { letter: "a" },
+    channel_b: { letter: "b" },
+    channel_c: { letter: "c" },
+    system: {},
     voice: null,
     aggregate: null,
   };
@@ -128,31 +108,31 @@ export function createMQTTSource() {
     };
   }
 
-  function emitFrame() { if (onData) onData(buildFrame()); }
+  function emitFrame(node) { if (onData) onData(buildFrame(), node); }
 
   function dispatch(topic, payloadStr) {
     let obj;
-    try { obj = JSON.parse(payloadStr); } catch (_) { return; }
+    try { obj = JSON.parse(payloadStr); } catch (error) { console.warn("无法解析 MQTT 消息", error); return; }
     if (!obj || typeof obj !== "object") return;
 
     const rel = topic.replace(`${topicBase()}/`, "");
 
     if (rel === "mppt/telemetry") {
       cache.mppt = normalizeMPPT(obj);
-      emitFrame();
+      emitFrame("mppt");
     } else if (rel.startsWith("channel/") && rel.endsWith("/telemetry")) {
       const ch = rel.slice("channel/".length, -"/telemetry".length);
       const key = `channel_${ch}`;
       if (cache[key] !== undefined) {
         cache[key] = { ...normalizeChannel(obj), letter: ch };
-        emitFrame();
+        emitFrame(key);
       }
     } else if (rel === "system/status") {
       cache.system = { ...cache.system, ...normalizeSystem(obj) };
-      emitFrame();
+      emitFrame("system");
     } else if (rel === "system/voice/event") {
       cache.voice = obj;
-      emitFrame();
+      emitFrame("voice");
     } else if (rel === "aggregate") {
       cache.aggregate = obj;
     }
